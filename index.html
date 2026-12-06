@@ -43,9 +43,12 @@
   .refresh:active { background: var(--divider); }
   .refresh:disabled { opacity: 0.55; cursor: default; }
   /* Sport filter as one segmented control: a single rounded bar with the
-     options inside it, the active one in gold. Scrolls sideways on narrow
-     phones instead of wrapping, matching the day tabs above it. */
-  .filters { display: flex; gap: 4px; margin: 12px 0 4px; background: var(--card); border: 1px solid var(--divider); border-radius: 999px; padding: 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+     options inside it, the active one in gold. The bar hugs its buttons
+     (width: fit-content) instead of stretching across the screen and
+     leaving a blank at the end when only a couple of sports are on.
+     Scrolls sideways on narrow phones instead of wrapping, matching the
+     day tabs above it. */
+  .filters { display: flex; gap: 4px; margin: 12px 0 4px; background: var(--card); border: 1px solid var(--divider); border-radius: 999px; padding: 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; width: fit-content; max-width: 100%; }
   .filters::-webkit-scrollbar { display: none; }
   .filter-btn {
     background: transparent;
@@ -963,7 +966,11 @@
   function gameRowHTML(g, pinned) {
     var parts = matchupParts(g);
     var net = (g.broadcasts[0] || "").toUpperCase();
-    var sub = g.sport + (net ? " · " + net : "");
+    // Every game says how to watch it: the network or streaming service
+    // (ESPN, BTN, FOX, TNT, Netflix, Prime Video, whatever the feed
+    // lists). When the feed lists no network at all, say so instead of
+    // leaving the row silent about it.
+    var sub = g.sport + " · " + (net || "No TV listing");
     if (g.sport === "LLWS" && g.round) sub += " · " + esc(g.round);
     var status = "", statusCls = "";
     if (g.state === "in") { status = "● " + esc(g.detail); statusCls = "live"; }
@@ -1005,7 +1012,7 @@
   // need to scroll to the bottom to find it. The choice survives the 60s
   // auto-refresh. LLWS only gets a button when LLWS games are actually
   // happening, matching the rule that LLWS UI stays hidden out of season.
-  var FILTER_LABELS = { ALL: "All", CFB: "College Football", CBB: "College Basketball", MLB: "Baseball", LLWS: "Little League", NFL: "NFL" };
+  var FILTER_LABELS = { ALL: "All", CFB: "College Football", CBB: "College Basketball", MLB: "Baseball", LLWS: "Little League", NFL: "NFL", MD: "Maryland" };
   var currentFilter = "ALL";
   var filterSportsSig = "";
   var filterDirty = true;
@@ -1133,13 +1140,19 @@
   // The filter buttons reflect the selected day's sports. The current
   // filter's button stays visible even on a day where that sport has no
   // games, so the choice stays visible (and the empty message below
-  // explains it) instead of silently vanishing.
-  function renderFilters(sports) {
+  // explains it) instead of silently vanishing. Maryland gets its own
+  // button in the same row (not the Sort row — it filters what you see,
+  // it does not sort): it appears on days Maryland plays, and picking
+  // it shows just the Maryland section.
+  function renderFilters(sports, hasMaryland) {
     var btns = '<button class="filter-btn' + (currentFilter === "ALL" ? " active" : "") + '" type="button" data-sport="ALL">All</button>';
     SPORT_GROUP_ORDER.forEach(function (sport) {
       if (!sports[sport] && sport !== currentFilter) return;
       btns += '<button class="filter-btn' + (currentFilter === sport ? " active" : "") + '" type="button" data-sport="' + sport + '">' + esc(FILTER_LABELS[sport] || sport) + "</button>";
     });
+    if (hasMaryland || currentFilter === "MD") {
+      btns += '<button class="filter-btn' + (currentFilter === "MD" ? " active" : "") + '" type="button" data-sport="MD">Maryland</button>';
+    }
     document.getElementById("filters").innerHTML = btns;
   }
 
@@ -1174,11 +1187,12 @@
     var sports = {};
     dayObj.ordered.ordered.forEach(function (g) { sports[g.sport] = true; });
     dayObj.maryland.ordered.forEach(function (g) { sports[g.sport] = true; });
-    var sig = SPORT_GROUP_ORDER.filter(function (s) { return sports[s]; }).join(",");
+    var hasMaryland = dayObj.maryland.ordered.length > 0;
+    var sig = SPORT_GROUP_ORDER.filter(function (s) { return sports[s]; }).join(",") + (hasMaryland ? "|MD" : "");
     if (filterDirty || sig !== filterSportsSig) {
       filterSportsSig = sig;
       filterDirty = false;
-      renderFilters(sports);
+      renderFilters(sports, hasMaryland);
     }
     var html = "";
     if (week.nascar) {
@@ -1190,7 +1204,10 @@
     var dayHtml = sectionHTML(dayTitle(currentDay), dayObj.ordered.ordered, dayObj.ordered.pinned, currentFilter);
     var mdHtml = "";
     if (dayObj.maryland.ordered.length) {
-      mdHtml = sectionHTML("MARYLAND", dayObj.maryland.ordered, dayObj.maryland.pinned, currentFilter);
+      // With the Maryland filter on, the section shows every Maryland
+      // game (football and basketball) and the main list is empty, so
+      // the page shows just Maryland.
+      mdHtml = sectionHTML("MARYLAND", dayObj.maryland.ordered, dayObj.maryland.pinned, currentFilter === "MD" ? "ALL" : currentFilter);
     }
     if (!dayHtml && !mdHtml) {
       // The filter hides everything on this day (or the day genuinely
