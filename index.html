@@ -407,7 +407,12 @@
     });
     teams.sort(function (a, b) { return (a.homeAway === "away" ? -1 : 1); });
     var broadcasts = [];
-    (comp.broadcasts || []).forEach(function (b) { (b.names || []).forEach(function (n) { broadcasts.push(n); }); });
+    (comp.broadcasts || []).forEach(function (b) {
+      // Scoreboard events list networks in b.names; team-schedule events
+      // list them in b.media.shortName instead.
+      var names = b.names || (b.media && b.media.shortName ? [b.media.shortName] : []);
+      names.forEach(function (n) { broadcasts.push(n); });
+    });
     var detail = statusType.shortDetail || "";
     var date = new Date(ev.date);
     var gameLink = null;
