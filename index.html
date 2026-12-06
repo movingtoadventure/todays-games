@@ -260,6 +260,14 @@
     mlbScores: "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard",
     llbScores: "https://site.api.espn.com/apis/site/v2/sports/baseball/llb/scoreboard",
     nflScores: "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard",
+    // Maryland's own team schedules (ESPN team id 120). The scoreboards
+    // only carry featured games, so an unranked Maryland game against an
+    // unranked opponent never appears in them — the schedules always do.
+    mdCfbSchedule: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/teams/120/schedule",
+    mdCbbSchedule: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/teams/120/schedule",
+    // Game summaries (for scores on schedule-sourced Maryland games).
+    mdCfbSummary: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/summary",
+    mdCbbSummary: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/summary",
   };
 
   // Fox Sports "Bifrost" API, used to deep-link FOX/FS1 games into the Fox
@@ -368,7 +376,10 @@
 
   function parseEvent(ev, ranks, sport) {
     var comp = (ev.competitions && ev.competitions[0]) || {};
-    var state = (ev.status && ev.status.type && ev.status.type.state) || "pre";
+    // Team-schedule events carry no ev.status; the state lives on the
+    // competition instead (schedule-sourced Maryland games).
+    var statusType = (ev.status && ev.status.type) || (comp.status && comp.status.type) || {};
+    var state = statusType.state || "pre";
     var teams = (comp.competitors || []).map(function (c) {
       var curated = (c.curatedRank && c.curatedRank.current) || null;
       var fallbackRank = (curated && curated >= 1 && curated <= 25) ? curated : null;
@@ -397,7 +408,7 @@
     teams.sort(function (a, b) { return (a.homeAway === "away" ? -1 : 1); });
     var broadcasts = [];
     (comp.broadcasts || []).forEach(function (b) { (b.names || []).forEach(function (n) { broadcasts.push(n); }); });
-    var detail = (ev.status && ev.status.type && ev.status.type.shortDetail) || "";
+    var detail = statusType.shortDetail || "";
     var date = new Date(ev.date);
     var gameLink = null;
     (ev.links || []).forEach(function (l) {
@@ -708,6 +719,22 @@
     utcBoards[dateStr] = { cfb: results[0], cbb: results[1], mlb: results[2], llb: results[3], nfl: results[4] };
   }
 
+  // Maryland's own team schedules (football + basketball). The football
+  // season runs Aug–Jan, so Jan–Jul belongs to the previous year's season.
+  // Basketball needs no season param: the endpoint returns the current
+  // season. On failure the lists stay empty and the Maryland section falls
+  // back to whatever the scoreboards carried.
+  async function fetchMdSchedules() {
+    var now = new Date();
+    var fbYear = now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1;
+    var results = await Promise.all([
+      fetchJSON(URLS.mdCfbSchedule + "?season=" + fbYear),
+      fetchJSON(URLS.mdCbbSchedule),
+    ]);
+    mdSchedules.CFB = (results[0] && results[0].events) || [];
+    mdSchedules.CBB = (results[1] && results[1].events) || [];
+  }
+
   // Build one Eastern day's games from the two dates= fetches that cover
   // it (its own date and the next one, for late-night games). Returns
   // { ymd, ordered, maryland } where ordered/maryland are orderGames()
@@ -753,23 +780,47 @@
     // are in the lists.
     collectFrom(ymd, null, "NFL", function (g) { return isGoodNflGame(g); });
     collectFrom(nextYmd, null, "NFL", function (g) { return isGoodNflGame(g); });
-    // Maryland football, even when unranked — the full view includes it.
+    // Maryland, even when unranked — the full view always includes it.
     // (Ranked Maryland games already appear in the main lists; this section
     // only shows the ones that would otherwise be missing.)
+    // Football and basketball both: Maryland basketball was missing
+    // entirely, since the main lists only carry ranked basketball.
     function collectMarylandFrom(dateStr) {
       var sb = utcBoards[dateStr];
-      if (!sb || !sb.cfb || !sb.cfb.events) return;
-      sb.cfb.events.forEach(function (ev) {
-        var g = parseEvent(ev, cfbRanks, "CFB");
-        g.sport = "CFB";
-        if (!isMaryland(g)) return;
-        if (g.ymd !== ymd) return;
-        var inMain = games.some(function (x) { return x.id === g.id; });
-        if (!inMain) md.push(g);
+      if (!sb) return;
+      [["cfb", cfbRanks, "CFB"], ["cbb", cbbRanks, "CBB"]].forEach(function (spec) {
+        var board = sb[spec[0]];
+        if (!board || !board.events) return;
+        board.events.forEach(function (ev) {
+          var g = parseEvent(ev, spec[1], spec[2]);
+          g.sport = spec[2];
+          if (!isMaryland(g)) return;
+          if (g.ymd !== ymd) return;
+          var inMain = games.some(function (x) { return x.id === g.id; });
+          if (!inMain) md.push(g);
+        });
       });
     }
     collectMarylandFrom(ymd);
     collectMarylandFrom(nextYmd);
+    // Maryland's own team schedules: the ESPN scoreboards only carry
+    // featured games (ranked teams, championships), so an unranked
+    // Maryland game against an unranked opponent never appears in them.
+    // The schedules always carry Maryland's games, so they are the
+    // guarantee. Regular season and postseason only — no exhibitions.
+    [["CFB", cfbRanks], ["CBB", cbbRanks]].forEach(function (spec) {
+      var evs = mdSchedules[spec[0]] || [];
+      evs.forEach(function (ev) {
+        if (ev.seasonType && ev.seasonType.id !== "2" && ev.seasonType.id !== "3") return;
+        var g = parseEvent(ev, spec[1], spec[0]);
+        g.sport = spec[0];
+        g.fromSchedule = true;
+        if (!isMaryland(g)) return;
+        if (g.ymd !== ymd) return;
+        var dup = games.some(function (x) { return x.id === g.id; }) || md.some(function (x) { return x.id === g.id; });
+        if (!dup) md.push(g);
+      });
+    });
     return { ymd: ymd, ordered: orderGames(games), maryland: orderGames(md) };
   }
 
@@ -794,6 +845,29 @@
     });
   }
 
+  // Team-schedule events carry no scores, so a live or final Maryland
+  // game from a schedule would show a clock but no score. Fill the
+  // scores in from the game's summary (one small fetch per game).
+  var MD_SUMMARY = { CFB: URLS.mdCfbSummary, CBB: URLS.mdCbbSummary };
+  async function resolveMdScores(dayObj) {
+    var targets = dayObj.maryland.ordered.filter(function (g) { return g.fromSchedule && g.state !== "pre"; });
+    if (!targets.length) return;
+    await Promise.all(targets.map(async function (g) {
+      var sum = await fetchJSON(MD_SUMMARY[g.sport] + "?event=" + encodeURIComponent(g.id));
+      var comp = sum && sum.header && sum.header.competitions && sum.header.competitions[0];
+      if (!comp) return;
+      var st = comp.status && comp.status.type;
+      if (st) {
+        if (st.state) g.state = st.state;
+        if (st.shortDetail) g.detail = st.shortDetail;
+      }
+      (comp.competitors || []).forEach(function (c) {
+        var t = g.teams.filter(function (x) { return x.id === String(c.team && c.team.id); })[0];
+        if (t && c.score !== undefined && c.score !== null) t.score = c.score;
+      });
+    }));
+  }
+
   function recomputeAnyFeed() {
     week.anyFeed = Object.keys(utcBoards).some(function (k) {
       var b = utcBoards[k];
@@ -815,11 +889,13 @@
       fetchBoardsFor(dayYmds[1]),
       fetchJSON(URLS.cfbRanks).then(function (r) { cfbRanks = rankMap(r, "Playoff"); }),
       fetchJSON(URLS.cbbRanks).then(function (r) { cbbRanks = rankMap(r, "AP Top 25"); }),
+      fetchMdSchedules(),
     ]);
     recomputeAnyFeed();
     week.nascar = nextNascar(week.todayYmd);
     dayData[dayYmds[0]] = buildDay(dayYmds[0]);
     await resolveFoxForDays([dayData[dayYmds[0]]], [dayYmds[0], dayYmds[1]]);
+    await resolveMdScores(dayData[dayYmds[0]]);
     render();
     // Stage 2: the rest of the week, in the background.
     loadRemainingDays();
@@ -843,6 +919,7 @@
     }
     recomputeAnyFeed();
     await resolveFoxForDays(later, dayYmds);
+    await Promise.all(later.map(function (d) { return resolveMdScores(d); }));
     render();
   }
 
@@ -862,9 +939,11 @@
       fetchBoardsFor(next),
       fetchJSON(URLS.cfbRanks).then(function (r) { cfbRanks = rankMap(r, "Playoff"); }),
       fetchJSON(URLS.cbbRanks).then(function (r) { cbbRanks = rankMap(r, "AP Top 25"); }),
+      fetchMdSchedules(),
     ]);
     dayData[ymd] = buildDay(ymd);
     await resolveFoxForDays([dayData[ymd]], [ymd, next]);
+    await resolveMdScores(dayData[ymd]);
     render();
   }
 
@@ -939,6 +1018,9 @@
   var currentDay = 0;    // selected day index
   var week = { todayYmd: null, nascar: null, anyFeed: false, now: null };
   var cfbRanks = {}, cbbRanks = {};
+  // Maryland's team-schedule events, by sport. Fetched once per load
+  // (and on refresh, so live scores stay fresh). Empty until loaded.
+  var mdSchedules = { CFB: [], CBB: [] };
   // Raw scoreboard JSONs by the dates= string they were fetched with.
   // A day's games come from two fetches (its own date and the next one):
   // a game late at night Eastern (e.g. 11 PM) falls on the next UTC date,
