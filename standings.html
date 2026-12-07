@@ -119,7 +119,12 @@
   .trend-up { font-size: 12px; color: #4CAF7D; margin-top: 2px; }
   .trend-down { font-size: 12px; color: #E5484D; margin-top: 2px; }
   .trend-same { font-size: 12px; color: var(--faint); margin-top: 2px; }
+  /* Playoff seeds are plain gold text, not a bubble. The Bye tag keeps
+     its pill. */
   .seed-tag {
+    font-size: 13px; font-weight: 800; color: var(--accent);
+  }
+  .bye-tag {
     display: inline-block;
     font-size: 11px; font-weight: 800; color: #0B0F14;
     background: var(--accent); border-radius: 999px; padding: 2px 8px;
@@ -254,6 +259,25 @@
   // championship. The tab only shows while a playoff game is upcoming or
   // in progress.
   var PLAYOFF_URL = "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?seasontype=3&limit=100";
+  // Only sports currently in season get a tab. A sport is in season
+  // when its scoreboard has a game within two weeks (past or future).
+  // The scoreboard returns the next games, so in the offseason the
+  // nearest game is months away and the tab goes away on its own. If
+  // the check fails, the tab shows (fail-open).
+  var SEASON_SCOREBOARDS = {
+    CFB: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard",
+    CBB: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard",
+    MLB: "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard"
+  };
+  var SEASON_WINDOW_DAYS = 14;
+  var season = { CFB: true, CBB: true, MLB: true };
+  function inSeason(j) {
+    var evs = (j && j.events) || [];
+    if (!evs.length) return false;
+    var d = new Date(evs[0].date);
+    if (isNaN(d.getTime())) return false;
+    return Math.abs(d.getTime() - Date.now()) <= SEASON_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  }
   var REFRESH_SECONDS = 300;
   var TZ = "America/New_York";
 
@@ -265,11 +289,10 @@
   var loaded = false;
 
   function availableTabs() {
-    var tabs = [
-      { key: "CFB", label: "College Football" },
-      { key: "CBB", label: "College Basketball" },
-      { key: "MLB", label: "MLB" }
-    ];
+    var tabs = [];
+    if (season.CFB) tabs.push({ key: "CFB", label: "College Football" });
+    if (season.CBB) tabs.push({ key: "CBB", label: "College Basketball" });
+    if (season.MLB) tabs.push({ key: "MLB", label: "MLB" });
     if (playoffLive()) tabs.push({ key: "PLAYOFF", label: "Playoff Picture" });
     return tabs;
   }
@@ -345,7 +368,7 @@
       var state = status.name || "";
       var teams = (c.competitors || []).map(function (x) {
         var t = x.team || {};
-        return { id: t.id, name: teamName(t), logo: t.logo || "", score: x.score, winner: !!x.winner };
+        return { id: t.id, name: teamName(t), logo: t.logo || "", score: x.score, winner: !!x.winner, homeAway: x.homeAway || "" };
       });
       games.push({
         date: e.date, round: round, bowl: bowl, teams: teams,
@@ -385,6 +408,12 @@
       var sb = await fetchJson(PLAYOFF_URL);
       cfpGames = parsePlayoff(sb);
     } catch (e) { cfpGames = []; }
+    var seasonResults = await Promise.all(Object.keys(SEASON_SCOREBOARDS).map(function (key) {
+      return fetchJson(SEASON_SCOREBOARDS[key]).then(function (j) {
+        return { key: key, on: inSeason(j) };
+      }).catch(function () { return { key: key, on: true }; });
+    }));
+    seasonResults.forEach(function (r) { season[r.key] = r.on; });
     loaded = true;
     document.getElementById("updated").textContent = "Updated " + timeOfSeconds(new Date());
     render();
@@ -424,7 +453,7 @@
       var seed = seedMap && seedMap[t.id];
       if (typeof seed === "number") {
         right += "<div><span class=\"seed-tag\">Seed " + seed + "</span></div>";
-        if (seed <= 4) right += "<div><span class=\"seed-tag\">Bye</span></div>";
+        if (seed <= 4) right += "<div><span class=\"bye-tag\">Bye</span></div>";
       }
     } else {
       if (typeof r.points === "number") {
@@ -515,10 +544,16 @@
 
   function bracketGame(g) {
     var seedMap = (polls.CFB && polls.CFB.seedMap) || {};
+    // The home team always goes on the bottom, away on top.
+    var teams = g.teams.slice().sort(function (a, b) {
+      if (a.homeAway === "home" && b.homeAway !== "home") return 1;
+      if (a.homeAway !== "home" && b.homeAway === "home") return -1;
+      return 0;
+    });
     var when = g.upcoming ? gameDate(g.date) : esc(g.detail || gameDate(g.date));
     if (g.bowl) when += (g.upcoming ? " · " : " · ") + esc(g.bowl);
     var showScores = g.status === "STATUS_FINAL" || g.status === "STATUS_IN_PROGRESS";
-    var teamRows = g.teams.map(function (t) {
+    var teamRows = teams.map(function (t) {
       var seed = seedMap[t.id];
       var img = t.logo ? "<img src=\"" + esc(t.logo) + "\" alt=\"\" loading=\"lazy\">" : "";
       var score = showScores ? "<div class=\"bracket-score" + (t.winner ? "" : " loser") + "\">" + esc(t.score == null ? "" : t.score) + "</div>" : "";
@@ -553,14 +588,20 @@
 
     // Tabs only for what there is to show. The Playoff Picture tab
     // appears while a playoff game is upcoming or in progress, and goes
-    // away when the playoffs are over. If the saved tab has nothing
-    // right now, fall back to College Football.
+    // away when the playoffs are over. A sport's tab goes away when it
+    // is out of season. If the saved tab has nothing right now, fall
+    // back to the first tab that does.
     var tabs = availableTabs();
-    if (tabs.every(function (t) { return t.key !== currentTab; })) {
-      currentTab = "CFB";
-      try { localStorage.setItem("standings-filter", "CFB"); } catch (err) { /* ignore */ }
-    }
     var filtersEl = document.getElementById("filters");
+    if (!tabs.length) {
+      filtersEl.innerHTML = "";
+      app.innerHTML = "<div class=\"note\"><div class=\"name\">No sports in season right now.</div><div class=\"when\">The tabs come back when a season starts.</div></div>";
+      return;
+    }
+    if (tabs.every(function (t) { return t.key !== currentTab; })) {
+      currentTab = tabs[0].key;
+      try { localStorage.setItem("standings-filter", currentTab); } catch (err) { /* ignore */ }
+    }
     filtersEl.innerHTML = tabs.map(function (t) {
       return "<button class=\"filter-btn" + (t.key === currentTab ? " active" : "") + "\" data-filter=\"" + t.key + "\" type=\"button\">" + esc(t.label) + "</button>";
     }).join("");
