@@ -80,21 +80,9 @@
     flex: none;
   }
   .filter-btn.active { background: var(--accent); color: #0B0F14; }
-  /* "Signings & moves only" sits below the filters as its own pill so it
-     reads as a second filter, not another sport. Gold when on. */
-  .moves-wrap { margin: 10px 0 4px; }
-  .moves-btn {
-    background: var(--card);
-    color: var(--muted);
-    border: 1px solid var(--divider);
-    border-radius: 999px;
-    padding: 7px 14px;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .moves-btn.active { background: var(--accent); color: #0B0F14; border-color: var(--accent); }
-  .moves-note { font-size: 12px; color: var(--faint); margin-top: 6px; }
+  /* One line under the filters saying what the feed is: signings and
+     moves only, with picks, betting, previews, and roundups always hidden. */
+  .feed-note { font-size: 12px; color: var(--faint); margin: 10px 0 4px; }
   .section-title {
     font-size: 12px; font-weight: 800; letter-spacing: 0.08em;
     color: var(--muted); margin: 22px 0 10px;
@@ -149,6 +137,25 @@
   .note .when { font-size: 13px; color: var(--muted); margin-top: 2px; }
   footer { margin-top: 24px; font-size: 12px; color: var(--faint); line-height: 1.6; }
   .loading { color: var(--muted); font-size: 15px; padding: 24px 2px; }
+  /* Back-to-top button: fixed at the bottom-right, only visible once
+     the page is scrolled down, so a long feed can be jumped back up. */
+  .top-btn {
+    position: fixed;
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-radius: 50%;
+    cursor: pointer;
+    z-index: 10;
+  }
+  .top-btn.show { display: inline-flex; }
+  .top-btn:active { background: var(--divider); }
 </style>
 </head>
 <body>
@@ -163,10 +170,11 @@
     <a class="navlink" href="index.html">Games</a>
   </div>
   <div class="filters" id="filters"></div>
-  <div class="moves-wrap"><button class="moves-btn" id="movesBtn" type="button">Signings &amp; moves only</button><div class="moves-note">Actual signings, contracts, and coaching moves.</div><div class="moves-note">Picks, betting, matchup previews, and roundups never show.</div></div>
+  <div class="feed-note">Signings, contracts, and coaching moves only. Picks, betting, matchup previews, and roundups never show.</div>
   <div id="app"><div class="loading">Loading today's news…</div></div>
   <footer>Headlines from ESPN. Tap a story to read it on ESPN. Loads fresh headlines when you open the page.</footer>
 </div>
+<button class="top-btn" id="topBtn" type="button" aria-label="Back to top"><svg width="20" height="20" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg></button>
 <script>
 (function () {
   "use strict";
@@ -209,18 +217,39 @@
     if ((a.link || "").indexOf("/preview?gameId=") !== -1) return true;
     return false;
   }
+  // Near-duplicate detection for headlines about the same event: compare
+  // the significant words (stopwords stripped). Two headlines count as
+  // the same story when at least half their significant words match and
+  // there are enough of them, so "Cubs sign Smith" and "Cubs sign Jones"
+  // stay separate while two Hall of Fame wordings collapse to one.
+  var STOPWORDS = { a: 1, an: 1, the: 1, and: 1, or: 1, of: 1, to: 1, in: 1, into: 1, on: 1, for: 1, with: 1, after: 1, before: 1, by: 1, from: 1, at: 1, is: 1, are: 1, was: 1, were: 1, be: 1, been: 1, former: 1, manager: 1, managers: 1, voted: 1, elect: 1, elected: 1, election: 1, says: 1, said: 1, source: 1, sources: 1, report: 1, reports: 1, new: 1, latest: 1, breaking: 1, update: 1, vs: 1, versus: 1, deal: 1, deals: 1, year: 1, years: 1, two: 1, three: 1, four: 1, five: 1, six: 1, seven: 1, eight: 1, nine: 1, ten: 1, million: 1, billion: 1, ll: 1, ve: 1, re: 1 };
+  function wordsOf(h) {
+    var set = {};
+    String(h || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").forEach(function (w) {
+      // Single letters (from possessives and contractions) and bare
+      // numbers (amounts, years) are boilerplate, not story content.
+      if (w.length > 1 && !/^[0-9]+$/.test(w) && !STOPWORDS[w]) set[w] = true;
+    });
+    return set;
+  }
+  function sameStory(a, b) {
+    var wa = wordsOf(a.headline), wb = wordsOf(b.headline);
+    var inter = 0, union = 0, keys = {};
+    Object.keys(wa).forEach(function (k) { keys[k] = true; });
+    Object.keys(wb).forEach(function (k) { keys[k] = true; });
+    Object.keys(keys).forEach(function (k) { if (wa[k] && wb[k]) inter++; union++; });
+    return union >= 5 && inter / union >= 0.5;
+  }
   var REFRESH_SECONDS = 300;
   var TZ = "America/New_York";
 
   var currentFilter = "ALL";
-  var movesOnly = false;
   var news = {}; // sport key -> array of articles
   var loaded = false;
 
   try {
     var savedFilter = localStorage.getItem("news-filter");
     if (savedFilter && FILTERS.some(function (f) { return f.key === savedFilter; })) currentFilter = savedFilter;
-    movesOnly = localStorage.getItem("news-moves") === "1";
   } catch (e) { /* storage unavailable, use defaults */ }
 
   function esc(s) {
@@ -268,7 +297,8 @@
           description: a.description || "",
           published: a.published || "",
           link: (a.links && a.links.web && a.links.web.href) || "",
-          image: (a.images && a.images[0] && a.images[0].url) || ""
+          image: (a.images && a.images[0] && a.images[0].url) || "",
+          sport: r.key
         };
       }).filter(function (a) {
         // The same story can appear in more than one sport feed; keep it once.
@@ -279,6 +309,16 @@
         return new Date(b.published).getTime() - new Date(a.published).getTime();
       });
     });
+    // Drop near-duplicate headlines about the same event (two different
+    // articles, same story), keeping the newest.
+    var allArticles = [];
+    SPORTS.forEach(function (s) { (news[s.key] || []).forEach(function (a) { allArticles.push(a); }); });
+    allArticles.sort(function (a, b) { return new Date(b.published).getTime() - new Date(a.published).getTime(); });
+    var deduped = [];
+    allArticles.forEach(function (a) {
+      if (!deduped.some(function (k) { return sameStory(k, a); })) deduped.push(a);
+    });
+    SPORTS.forEach(function (s) { news[s.key] = deduped.filter(function (a) { return a.sport === s.key; }); });
     loaded = true;
     document.getElementById("updated").textContent = "Updated " + timeOfSeconds(new Date());
     render();
@@ -310,9 +350,9 @@
   }
 
   function visibleArticles(key) {
-    var list = (news[key] || []).filter(function (a) { return !isFiller(a); });
-    if (movesOnly) list = list.filter(isMove);
-    return list;
+    // The feed is signings and moves only, always. Picks, betting,
+    // matchup previews, and roundups are filtered out by isFiller.
+    return (news[key] || []).filter(function (a) { return !isFiller(a) && isMove(a); });
   }
 
   function render() {
@@ -324,8 +364,6 @@
     filtersEl.innerHTML = FILTERS.map(function (f) {
       return "<button class=\"filter-btn" + (f.key === currentFilter ? " active" : "") + "\" data-filter=\"" + f.key + "\" type=\"button\">" + esc(f.label) + "</button>";
     }).join("");
-    var movesBtn = document.getElementById("movesBtn");
-    movesBtn.classList.toggle("active", movesOnly);
 
     var keys = currentFilter === "ALL" ? SPORTS.map(function (s) { return s.key; }) : [currentFilter];
     var allVisible = [];
@@ -336,10 +374,8 @@
     if (allVisible.length === 0) {
       if (currentFilter === "NASCAR") {
         html = nascarNote();
-      } else if (movesOnly) {
-        html = "<div class=\"note\"><div class=\"name\">No signings or moves right now.</div><div class=\"when\">Turn off the filter to see all headlines.</div></div>";
       } else {
-        html = "<div class=\"note\"><div class=\"name\">No news right now.</div><div class=\"when\">Check back later.</div></div>";
+        html = "<div class=\"note\"><div class=\"name\">No signings or moves right now.</div><div class=\"when\">Check back later.</div></div>";
       }
       app.innerHTML = html;
       return;
@@ -354,9 +390,9 @@
       var label = SPORTS.filter(function (s) { return s.key === k; })[0].label;
       // A sport with no stories in the current view gets no section at
       // all, heading included. NASCAR's offseason note is the one
-      // exception, and only when the moves filter is off.
+      // exception: it explains why there is no NASCAR section.
       if (list.length === 0) {
-        if (currentFilter === "ALL" && k === "NASCAR" && !movesOnly) html += nascarNote();
+        if (currentFilter === "ALL" && k === "NASCAR") html += nascarNote();
         return;
       }
       if (currentFilter === "ALL") html += "<div class=\"sport-title\">" + esc(label.toUpperCase()) + "</div>";
@@ -372,10 +408,15 @@
     try { localStorage.setItem("news-filter", currentFilter); } catch (err) { /* ignore */ }
     render();
   });
-  document.getElementById("movesBtn").addEventListener("click", function () {
-    movesOnly = !movesOnly;
-    try { localStorage.setItem("news-moves", movesOnly ? "1" : "0"); } catch (err) { /* ignore */ }
-    render();
+  // Back-to-top button: appears once the page is scrolled down, and
+  // jumps back to the top so a long feed does not have to be scrolled
+  // back through by hand.
+  var topBtn = document.getElementById("topBtn");
+  window.addEventListener("scroll", function () {
+    topBtn.classList.toggle("show", window.scrollY > 400);
+  });
+  topBtn.addEventListener("click", function () {
+    window.scrollTo({ top: 0, behavior: "smooth" });
   });
   document.getElementById("refreshBtn").addEventListener("click", async function () {
     var btn = document.getElementById("refreshBtn");
