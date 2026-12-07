@@ -270,8 +270,16 @@
       { key: "CBB", label: "College Basketball" },
       { key: "MLB", label: "MLB" }
     ];
-    if (cfpGames.some(function (g) { return g.upcoming; })) tabs.push({ key: "PLAYOFF", label: "Playoff Picture" });
+    if (playoffLive()) tabs.push({ key: "PLAYOFF", label: "Playoff Picture" });
     return tabs;
+  }
+
+  // True while the playoff bracket is live: at least one playoff game is
+  // upcoming or in progress. The bracket shows in both the College
+  // Football tab and the Playoff Picture tab while this is true, and goes
+  // away when the playoffs are over.
+  function playoffLive() {
+    return cfpGames.some(function (g) { return g.upcoming; });
   }
 
   try {
@@ -476,6 +484,12 @@
           "<div class=\"orv-points\">" + esc(prev) + "</div></div>";
       });
     }
+    // The playoff bracket shows here too, below the rankings, while the
+    // playoffs are on. When the CBB bracket is announced in March, the
+    // same thing happens on the College Basketball tab.
+    if (isCFB && playoffLive()) {
+      html += "<div class=\"section-title\">PLAYOFF PICTURE</div>" + bracketRoundsHtml();
+    }
     return html;
   }
 
@@ -515,11 +529,8 @@
     return "<div class=\"bracket-game\"><div class=\"bracket-when\">" + when + "</div>" + teamRows + "</div>";
   }
 
-  function bracketHtml() {
-    if (!cfpGames.length) {
-      return "<div class=\"note\"><div class=\"name\">No playoff games right now.</div><div class=\"when\">The bracket shows up when the playoffs start.</div></div>";
-    }
-    var html = "<div class=\"section-title\">COLLEGE FOOTBALL PLAYOFF</div>";
+  function bracketRoundsHtml() {
+    var html = "";
     ["First Round", "Quarterfinals", "Semifinals", "Championship"].forEach(function (r) {
       var games = cfpGames.filter(function (g) { return g.round === r; }).sort(function (a, b) { return new Date(a.date) - new Date(b.date); });
       if (!games.length) return;
@@ -527,6 +538,13 @@
       games.forEach(function (g) { html += bracketGame(g); });
     });
     return html;
+  }
+
+  function bracketHtml() {
+    if (!cfpGames.length) {
+      return "<div class=\"note\"><div class=\"name\">No playoff games right now.</div><div class=\"when\">The bracket shows up when the playoffs start.</div></div>";
+    }
+    return "<div class=\"section-title\">COLLEGE FOOTBALL PLAYOFF</div>" + bracketRoundsHtml();
   }
 
   function render() {
