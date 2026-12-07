@@ -79,6 +79,9 @@
      leaving a blank at the end. Scrolls sideways on narrow phones. */
   .filters { display: flex; gap: 4px; margin: 12px 0 4px; background: var(--card); border: 1px solid var(--divider); border-radius: 999px; padding: 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; width: fit-content; max-width: 100%; }
   .filters::-webkit-scrollbar { display: none; }
+  /* The switch inside a sport tab sits right under the sport tabs,
+     same pill, a little closer. */
+  .subfilters { margin-top: 8px; }
   .filter-btn {
     background: transparent;
     color: var(--muted);
@@ -228,6 +231,7 @@
     </div>
   </div>
   <div class="filters" id="filters"></div>
+  <div class="filters subfilters" id="subfilters"></div>
   <div id="app"><div class="loading">Loading standings…</div></div>
   <footer>Rankings from ESPN. College football uses the Playoff Committee rankings; college basketball uses the AP Top 25. MLB standings and the playoff bracket come from ESPN too. Loads fresh data when you open the page.</footer>
 </div>
@@ -259,6 +263,16 @@
   // championship. The bracket shows inside the College Football tab
   // while a playoff game is upcoming or in progress.
   var PLAYOFF_URL = "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?seasontype=3&limit=100";
+  // The MLB playoff bracket comes from ESPN's postseason scoreboard
+  // the same way: the games carry a note naming the series ("World
+  // Series - Game 4"), so the bracket builds itself from the games.
+  // It is fetched by month (current and previous), because a single
+  // date returns only that day and date ranges return nothing.
+  // Verified Dec 7 on the 2026 postseason: the October month holds
+  // all 33 playoff games, and September with limit 500 holds the
+  // Wild Card games too (limit 100 cuts them off behind the regular
+  // season). Always fetched with a dates=YYYYMM suffix.
+  var MLB_PLAYOFF_URL = "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?seasontype=3&limit=500";
   // Only sports currently in season get a tab. A sport is in season
   // when its scoreboard has a game within two weeks (past or future).
   // The scoreboard returns the next games, so in the offseason the
@@ -282,12 +296,18 @@
   var TZ = "America/New_York";
 
   var currentTab = "CFB";
+  var subView = { CFB: "RANKINGS", MLB: "STANDINGS" }; // the view inside a sport tab
   var polls = {}; // poll key -> the poll object from ESPN
   var cfpGames = []; // playoff games from the postseason scoreboard
+  var mlbGames = []; // MLB playoff games from the postseason scoreboard
   var mlb = null; // loaded lazily the first time the MLB tab is opened
   var mlbLoading = false;
   var loaded = false;
 
+  // NASCAR gets a tab here when its season starts, showing the playoff
+  // (Chase) standings for the whole season — but no points source has
+  // been found yet (ESPN's standings endpoints 404/400), so the tab
+  // stays out until one is verified.
   function availableTabs() {
     var tabs = [];
     if (season.CFB) tabs.push({ key: "CFB", label: "College Football" });
@@ -304,9 +324,102 @@
     return cfpGames.some(function (g) { return g.upcoming; });
   }
 
+  var MLB_SERIES = {
+    ALWC: { name: "American League Wild Card Series", round: "Wild Card Series" },
+    NLWC: { name: "National League Wild Card Series", round: "Wild Card Series" },
+    ALDS: { name: "American League Division Series", round: "Division Series" },
+    NLDS: { name: "National League Division Series", round: "Division Series" },
+    ALCS: { name: "American League Championship Series", round: "League Championship Series" },
+    NLCS: { name: "National League Championship Series", round: "League Championship Series" },
+    "World Series": { name: "World Series", round: "World Series" }
+  };
+
+  function parseMLBPlayoff(j) {
+    var games = [];
+    (j.events || []).forEach(function (e) {
+      var c = (e.competitions || [])[0] || {};
+      var note = ((c.notes || [])[0] || {}).headline || "";
+      // Series notes look like "World Series - Game 4" or
+      // "ALCS - Game 2". Games with no series note (regular season,
+      // spring training) are not playoff games and are skipped.
+      var m = note.match(/^(ALWC|NLWC|ALDS|NLDS|ALCS|NLCS|World Series)\b/);
+      if (!m) return;
+      var s = MLB_SERIES[m[1]];
+      var gm = note.match(/Game (\d+)/);
+      var status = (c.status || {}).type || {};
+      var state = status.name || "";
+      var teams = (c.competitors || []).map(function (x) {
+        var t = x.team || {};
+        return { id: t.id, name: teamName(t), logo: t.logo || "", score: x.score, winner: !!x.winner, homeAway: x.homeAway || "" };
+      });
+      games.push({
+        id: e.id, date: e.date, round: s.round, series: s.name,
+        game: gm ? parseInt(gm[1], 10) : 0, teams: teams,
+        status: state, detail: (c.status || {}).detail || "",
+        upcoming: state === "STATUS_SCHEDULED" || state === "STATUS_IN_PROGRESS"
+      });
+    });
+    return games;
+  }
+
+  // True while the MLB playoffs are live: at least one playoff game is
+  // upcoming or in progress. The Playoff Picture button only shows
+  // while this is true.
+  function mlbPlayoffLive() {
+    return mlbGames.some(function (g) { return g.upcoming; });
+  }
+
+  // The MLB postseason runs late September to early November. This
+  // returns the months to fetch (current and previous, as YYYYMM),
+  // or null outside that window. September is included even though
+  // it also holds the regular season, because the Wild Card Series
+  // starts there; the fetch uses limit 500 so the playoff games are
+  // not cut off.
+  function mlbPlayoffMonths() {
+    var now = new Date();
+    var m = now.getMonth(); // 0-based: Sep is 8, Oct 9, Nov 10
+    var d = now.getDate();
+    if (!((m === 8 && d >= 15) || m === 9 || (m === 10 && d <= 15))) return null;
+    var y = now.getFullYear();
+    function yyyymm(year, month) {
+      return "" + year + ("0" + (month + 1)).slice(-2);
+    }
+    var months = [yyyymm(y, m)];
+    if (m > 8) months.unshift(yyyymm(y, m - 1));
+    return months;
+  }
+
+  // The views inside a sport tab. College Football has Rankings and the
+  // Playoff Bracket (the bracket button only shows while the playoffs
+  // are on); MLB has Standings and the Playoff Picture (same rule).
+  // College Basketball has one view for now: the rankings. When its
+  // bracket is announced in March, that tab flips to the bracket and
+  // the rankings go away, because the rankings stop mattering once the
+  // bracket is live. (For football the rankings still matter, because
+  // Top 25 teams play bowl games outside the playoff, so football
+  // keeps both.)
+  function availableViews(tab) {
+    var views = [];
+    if (tab === "CFB") {
+      views.push({ key: "RANKINGS", label: "Rankings" });
+      if (playoffLive()) views.push({ key: "BRACKET", label: "Playoff Bracket" });
+    } else if (tab === "MLB") {
+      views.push({ key: "STANDINGS", label: "Standings" });
+      if (mlbPlayoffLive()) views.push({ key: "PLAYOFF", label: "Playoff Picture" });
+    }
+    return views;
+  }
+
   try {
     var saved = localStorage.getItem("standings-filter");
     if (saved && ["CFB", "CBB", "MLB"].indexOf(saved) !== -1) currentTab = saved;
+  } catch (e) { /* storage unavailable, use defaults */ }
+
+  try {
+    var savedCFB = localStorage.getItem("standings-cfb-view");
+    if (savedCFB && ["RANKINGS", "BRACKET"].indexOf(savedCFB) !== -1) subView.CFB = savedCFB;
+    var savedMLB = localStorage.getItem("standings-mlb-view");
+    if (savedMLB && ["STANDINGS", "PLAYOFF"].indexOf(savedMLB) !== -1) subView.MLB = savedMLB;
   } catch (e) { /* storage unavailable, use defaults */ }
 
   function esc(s) {
@@ -407,6 +520,21 @@
       var sb = await fetchJson(PLAYOFF_URL);
       cfpGames = parsePlayoff(sb);
     } catch (e) { cfpGames = []; }
+    try {
+      var months = mlbPlayoffMonths();
+      mlbGames = [];
+      if (months) {
+        var parts = await Promise.all(months.map(function (mm) {
+          return fetchJson(MLB_PLAYOFF_URL + "&dates=" + mm).catch(function () { return null; });
+        }));
+        var seen = {};
+        parts.forEach(function (p) {
+          parseMLBPlayoff(p || {}).forEach(function (g) {
+            if (!seen[g.id]) { seen[g.id] = true; mlbGames.push(g); }
+          });
+        });
+      }
+    } catch (e) { mlbGames = []; }
     var seasonResults = await Promise.all(Object.keys(SEASON_SCOREBOARDS).map(function (key) {
       return fetchJson(SEASON_SCOREBOARDS[key]).then(function (j) {
         return { key: key, on: inSeason(j) };
@@ -512,12 +640,6 @@
           "<div class=\"orv-points\">" + esc(prev) + "</div></div>";
       });
     }
-    // The playoff bracket shows here, below the rankings, while the
-    // playoffs are on. When the CBB bracket is announced in March, the
-    // same thing happens on the College Basketball tab.
-    if (isCFB && playoffLive()) {
-      html += "<div class=\"section-title\">PLAYOFF PICTURE</div>" + bracketRoundsHtml();
-    }
     return html;
   }
 
@@ -574,6 +696,53 @@
     return html;
   }
 
+  function cfbBracketHtml() {
+    return "<div class=\"section-title\">PLAYOFF PICTURE</div>" + bracketRoundsHtml();
+  }
+
+  function mlbBracketGame(g) {
+    // The home team always goes on the bottom, away on top, same as
+    // the football bracket. Baseball has no seeds, so no seed column.
+    var teams = g.teams.slice().sort(function (a, b) {
+      if (a.homeAway === "home" && b.homeAway !== "home") return 1;
+      if (a.homeAway !== "home" && b.homeAway === "home") return -1;
+      return 0;
+    });
+    var when = g.upcoming ? gameDate(g.date) : esc(g.detail || gameDate(g.date));
+    if (g.game) when += " · Game " + g.game;
+    var showScores = g.status === "STATUS_FINAL" || g.status === "STATUS_IN_PROGRESS";
+    var teamRows = teams.map(function (t) {
+      var img = t.logo ? "<img src=\"" + esc(t.logo) + "\" alt=\"\" loading=\"lazy\">" : "";
+      var score = showScores ? "<div class=\"bracket-score" + (t.winner ? "" : " loser") + "\">" + esc(t.score == null ? "" : t.score) + "</div>" : "";
+      return "<div class=\"bracket-team\">" + img + "<div class=\"bracket-name\">" + esc(t.name) + "</div>" + score + "</div>";
+    }).join("");
+    return "<div class=\"bracket-game\"><div class=\"bracket-when\">" + when + "</div>" + teamRows + "</div>";
+  }
+
+  function mlbBracketHtml() {
+    var html = "<div class=\"section-title\">PLAYOFF PICTURE</div>";
+    var order = { "Wild Card Series": 0, "Division Series": 1, "League Championship Series": 2, "World Series": 3 };
+    // Group by series, keeping the rounds in order (Wild Card first,
+    // World Series last).
+    var bySeries = {};
+    mlbGames.forEach(function (g) {
+      (bySeries[g.series] = bySeries[g.series] || []).push(g);
+    });
+    var seriesNames = Object.keys(bySeries).sort(function (a, b) {
+      var ra = bySeries[a][0].round, rb = bySeries[b][0].round;
+      if (order[ra] !== order[rb]) return order[ra] - order[rb];
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+    seriesNames.forEach(function (s) {
+      var games = bySeries[s].sort(function (a, b) { return new Date(a.date) - new Date(b.date); });
+      // Number the games by date when the note did not carry a number.
+      games.forEach(function (g, i) { if (!g.game) g.game = i + 1; });
+      html += "<div class=\"section-title\">" + esc(s.toUpperCase()) + "</div>";
+      games.forEach(function (g) { html += mlbBracketGame(g); });
+    });
+    return html;
+  }
+
   function render() {
     var app = document.getElementById("app");
     if (!loaded) { app.innerHTML = "<div class=\"loading\">Loading standings…</div>"; return; }
@@ -583,8 +752,10 @@
     // back to the first tab that does.
     var tabs = availableTabs();
     var filtersEl = document.getElementById("filters");
+    var subEl = document.getElementById("subfilters");
     if (!tabs.length) {
       filtersEl.innerHTML = "";
+      subEl.innerHTML = "";
       app.innerHTML = "<div class=\"note\"><div class=\"name\">No sports in season right now.</div><div class=\"when\">The tabs come back when a season starts.</div></div>";
       return;
     }
@@ -596,11 +767,40 @@
       return "<button class=\"filter-btn" + (t.key === currentTab ? " active" : "") + "\" data-filter=\"" + t.key + "\" type=\"button\">" + esc(t.label) + "</button>";
     }).join("");
 
-    if (currentTab === "CFB" || currentTab === "CBB") {
-      app.innerHTML = rankingsHtml(currentTab);
+    // The switch inside a sport tab: Rankings or Playoff Bracket for
+    // football, Standings or Playoff Picture for baseball. It only
+    // shows when a sport has two views; basketball has one for now.
+    // If the saved view has nothing right now (the playoffs are over),
+    // fall back to the first view.
+    var views = availableViews(currentTab);
+    if (views.length > 1) {
+      if (views.every(function (v) { return v.key !== subView[currentTab]; })) {
+        subView[currentTab] = views[0].key;
+        try {
+          var storeKey = currentTab === "CFB" ? "standings-cfb-view" : "standings-mlb-view";
+          localStorage.setItem(storeKey, subView[currentTab]);
+        } catch (err) { /* ignore */ }
+      }
+      subEl.innerHTML = views.map(function (v) {
+        return "<button class=\"filter-btn" + (v.key === subView[currentTab] ? " active" : "") + "\" data-sub=\"" + v.key + "\" type=\"button\">" + esc(v.label) + "</button>";
+      }).join("");
+    } else {
+      subEl.innerHTML = "";
+    }
+
+    if (currentTab === "CFB") {
+      app.innerHTML = subView.CFB === "BRACKET" ? cfbBracketHtml() : rankingsHtml("CFB");
+      return;
+    }
+    if (currentTab === "CBB") {
+      app.innerHTML = rankingsHtml("CBB");
       return;
     }
     if (currentTab === "MLB") {
+      if (subView.MLB === "PLAYOFF") {
+        app.innerHTML = mlbBracketHtml();
+        return;
+      }
       if (!mlb) {
         app.innerHTML = "<div class=\"loading\">Loading standings…</div>";
         loadMLB().then(function () { render(); }).catch(function () { render(); });
@@ -621,6 +821,16 @@
     if (!btn) return;
     currentTab = btn.getAttribute("data-filter");
     try { localStorage.setItem("standings-filter", currentTab); } catch (err) { /* ignore */ }
+    render();
+  });
+  document.getElementById("subfilters").addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-sub]");
+    if (!btn) return;
+    subView[currentTab] = btn.getAttribute("data-sub");
+    try {
+      var storeKey = currentTab === "CFB" ? "standings-cfb-view" : "standings-mlb-view";
+      localStorage.setItem(storeKey, subView[currentTab]);
+    } catch (err) { /* ignore */ }
     render();
   });
   document.getElementById("refreshBtn").addEventListener("click", async function () {
