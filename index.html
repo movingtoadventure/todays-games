@@ -29,8 +29,20 @@
   .date { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 2px; }
   .meta { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
   .updated { font-size: 12px; color: var(--faint); }
-  .refresh {
+  .navlink {
     margin-left: auto;
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--divider);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .navlink:active { background: var(--divider); }
+  .refresh {
     background: var(--card);
     color: var(--text);
     border: 1px solid var(--divider);
@@ -149,6 +161,7 @@
   </header>
   <div class="meta">
     <span class="updated" id="updated"></span>
+    <a class="navlink" href="news.html">News</a>
     <button class="refresh" id="refreshBtn" type="button">Refresh</button>
   </div>
   <div class="daytabs" id="dayTabs"></div>
