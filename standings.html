@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Sports Standings</title>
+<style>
+  :root {
+    --bg: #0B0F14;
+    --card: #12181F;
+    --text: #FFFFFF;
+    --muted: #8A94A6;
+    --faint: #5A6472;
+    --divider: #1E2630;
+    --accent: #E8B33C;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  header { text-align: center; margin-bottom: 6px; position: relative; }
+  h1 { font-size: 22px; font-weight: 800; letter-spacing: 0.02em; }
+  .date { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 2px; }
+  .meta { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .updated { font-size: 12px; color: var(--faint); }
+  /* The two nav links sit joined in one pill, like the sport filter, with
+     no gap between them and no gold highlight. */
+  .nav-group {
+    margin-left: auto;
+    display: flex;
+    gap: 4px;
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-radius: 999px;
+    padding: 4px;
+    width: fit-content;
+  }
+  .navlink {
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .navlink:active { opacity: 0.85; }
+  /* Refresh is a round arrow icon in the top-right corner of the header,
+     instead of a text button, so it sits far from the nav buttons. */
+  .icon-btn {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-radius: 50%;
+    cursor: pointer;
+    padding: 0;
+  }
+  .icon-btn:active { background: var(--divider); }
+  .icon-btn:disabled { opacity: 0.55; cursor: default; }
+  /* Sport filter as one segmented control: a single rounded bar with the
+     options inside it, the active one in gold. The bar hugs its buttons
+     (width: fit-content) instead of stretching across the screen and
+     leaving a blank at the end. Scrolls sideways on narrow phones. */
+  .filters { display: flex; gap: 4px; margin: 12px 0 4px; background: var(--card); border: 1px solid var(--divider); border-radius: 999px; padding: 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; width: fit-content; max-width: 100%; }
+  .filters::-webkit-scrollbar { display: none; }
+  .filter-btn {
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    flex: none;
+  }
+  .filter-btn.active { background: var(--accent); color: #0B0F14; }
+  .section-title {
+    font-size: 12px; font-weight: 800; letter-spacing: 0.08em;
+    color: var(--muted); margin: 22px 0 10px;
+  }
+  .poll-note { font-size: 12px; color: var(--faint); margin: 4px 0 12px; }
+  .rank-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-radius: 16px;
+    padding: 12px 16px;
+    margin-bottom: 8px;
+  }
+  .rank-num {
+    font-size: 20px; font-weight: 800; color: var(--accent);
+    width: 30px; text-align: center; flex: none;
+  }
+  .rank-row img { width: 40px; height: 40px; flex: none; }
+  .rank-team { font-size: 16px; font-weight: 700; line-height: 1.25; }
+  .rank-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .rank-right { margin-left: auto; text-align: right; flex: none; }
+  .rank-points { font-size: 13px; font-weight: 700; }
+  .trend-up { font-size: 12px; color: #4CAF7D; margin-top: 2px; }
+  .trend-down { font-size: 12px; color: #E5484D; margin-top: 2px; }
+  .trend-same { font-size: 12px; color: var(--faint); margin-top: 2px; }
+  .seed-tag {
+    display: inline-block;
+    font-size: 11px; font-weight: 800; color: #0B0F14;
+    background: var(--accent); border-radius: 999px; padding: 2px 8px;
+    margin-top: 4px;
+  }
+  .orv-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-radius: 16px;
+    padding: 10px 16px;
+    margin-bottom: 8px;
+  }
+  .orv-row img { width: 32px; height: 32px; flex: none; }
+  .orv-team { font-size: 14px; font-weight: 700; }
+  .orv-points { margin-left: auto; font-size: 13px; color: var(--muted); flex: none; }
+  /* MLB standings table: position, logo, team, then W / L / PCT / GB. */
+  .stand-head, .stand-row { display: flex; align-items: center; gap: 8px; }
+  .stand-head { font-size: 11px; font-weight: 800; color: var(--faint); letter-spacing: 0.05em; padding: 0 16px 6px; }
+  .stand-row {
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-radius: 16px;
+    padding: 10px 16px;
+    margin-bottom: 8px;
+  }
+  .stand-pos { width: 20px; text-align: center; font-size: 14px; font-weight: 800; color: var(--muted); flex: none; }
+  .stand-logo { width: 28px; flex: none; }
+  .stand-row img { width: 28px; height: 28px; flex: none; }
+  .stand-team { font-size: 14px; font-weight: 700; flex: 1; min-width: 0; }
+  .stand-nums { margin-left: auto; display: flex; flex: none; }
+  .stand-nums span { width: 38px; text-align: right; font-size: 14px; }
+  .stand-head .stand-nums span { font-size: 11px; font-weight: 800; }
+  /* Playoff bracket: one card per game, grouped by round. */
+  .bracket-game {
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-radius: 16px;
+    padding: 12px 16px;
+    margin-bottom: 8px;
+  }
+  .bracket-when { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .bracket-team {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0;
+  }
+  .bracket-team img { width: 32px; height: 32px; flex: none; }
+  .bracket-seed { font-size: 13px; font-weight: 800; color: var(--accent); width: 22px; flex: none; }
+  .bracket-name { font-size: 15px; font-weight: 700; }
+  .bracket-score { margin-left: auto; font-size: 16px; font-weight: 800; flex: none; }
+  .bracket-score.loser { color: var(--muted); }
+  .note {
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-left: 3px solid var(--accent);
+    border-radius: 16px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }
+  .note .name { font-size: 15px; font-weight: 700; }
+  .note .when { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--faint); line-height: 1.6; }
+  .loading { color: var(--muted); font-size: 15px; padding: 24px 2px; }
+  /* Back-to-top button: fixed at the bottom-right, only visible once
+     the page is scrolled down, so a long list can be jumped back up. */
+  .top-btn {
+    position: fixed;
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-radius: 50%;
+    cursor: pointer;
+    z-index: 10;
+  }
+  .top-btn.show { display: inline-flex; }
+  .top-btn:active { background: var(--divider); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>STANDINGS</h1>
+    <span class="date" id="date"></span>
+    <button class="icon-btn" id="refreshBtn" type="button" aria-label="Refresh"><svg width="20" height="20" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></button>
+  </header>
+  <div class="meta">
+    <span class="updated" id="updated"></span>
+    <div class="nav-group">
+      <a class="navlink" href="index.html">Games</a>
+      <a class="navlink" href="news.html">News</a>
+    </div>
+  </div>
+  <div class="filters" id="filters"></div>
+  <div id="app"><div class="loading">Loading standings…</div></div>
+  <footer>Rankings from ESPN. College football uses the Playoff Committee rankings; college basketball uses the AP Top 25. MLB standings and the playoff bracket come from ESPN too. Loads fresh data when you open the page.</footer>
+</div>
+<button class="top-btn" id="topBtn" type="button" aria-label="Back to top"><svg width="20" height="20" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg></button>
+<script>
+(function () {
+  "use strict";
+
+  // ---------- SETTINGS ----------
+  // College sports show rankings; the other sports show standings.
+  // College football uses the Playoff Committee rankings (CFP Top 25);
+  // college basketball uses the AP Top 25. Same free ESPN feeds as the
+  // scores and news pages, no key.
+  var POLLS = [
+    { key: "CFB", label: "College Football", url: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/rankings", type: "cfp", seedType: "tournament", title: "CFP Top 25" },
+    { key: "CBB", label: "College Basketball", url: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/rankings", type: "ap", title: "AP Top 25" }
+  ];
+  // MLB standings come from ESPN's core API: the teams collection for
+  // names and logos, plus the division view (standings/3) for each
+  // league. Group 7 is the American League, group 8 the National League.
+  var MLB_TEAMS_URL = "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/teams";
+  var MLB_LEAGUES = [
+    { key: "AL", label: "American League", url: "https://sports.core.api.espn.com/v2/sports/baseball/leagues/mlb/seasons/2026/types/2/groups/7/standings/3" },
+    { key: "NL", label: "National League", url: "https://sports.core.api.espn.com/v2/sports/baseball/leagues/mlb/seasons/2026/types/2/groups/8/standings/3" }
+  ];
+  // The playoff bracket comes from ESPN's postseason scoreboard. The
+  // CFP games carry a note naming the round and the bowl, so the bracket
+  // builds itself from the games: first round, quarterfinals, semifinals,
+  // championship. The tab only shows while a playoff game is upcoming or
+  // in progress.
+  var PLAYOFF_URL = "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?seasontype=3&limit=100";
+  var REFRESH_SECONDS = 300;
+  var TZ = "America/New_York";
+
+  var currentTab = "CFB";
+  var polls = {}; // poll key -> the poll object from ESPN
+  var cfpGames = []; // playoff games from the postseason scoreboard
+  var mlb = null; // loaded lazily the first time the MLB tab is opened
+  var mlbLoading = false;
+  var loaded = false;
+
+  function availableTabs() {
+    var tabs = [
+      { key: "CFB", label: "College Football" },
+      { key: "CBB", label: "College Basketball" },
+      { key: "MLB", label: "MLB" }
+    ];
+    if (cfpGames.some(function (g) { return g.upcoming; })) tabs.push({ key: "PLAYOFF", label: "Playoff Picture" });
+    return tabs;
+  }
+
+  try {
+    var saved = localStorage.getItem("standings-filter");
+    if (saved && ["CFB", "CBB", "MLB", "PLAYOFF"].indexOf(saved) !== -1) currentTab = saved;
+  } catch (e) { /* storage unavailable, use defaults */ }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function timeOfSeconds(d) {
+    return new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", second: "2-digit" }).format(d);
+  }
+  function fullDate(d) {
+    var day = parseInt(new Intl.DateTimeFormat("en-US", { timeZone: TZ, day: "numeric" }).format(d), 10);
+    var suffix = (day % 10 === 1 && day !== 11) ? "st" : (day % 10 === 2 && day !== 12) ? "nd" : (day % 10 === 3 && day !== 13) ? "rd" : "th";
+    var rest = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "long", month: "long" }).format(d);
+    return rest + " " + day + suffix;
+  }
+  function gameDate(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    return new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric" }).format(d) +
+      " · " + new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }).format(d);
+  }
+  function teamName(t) {
+    var n = ((t && t.location) || "") + " " + ((t && t.name) || "");
+    n = n.trim();
+    if (n) return n;
+    if (t && t.shortDisplayName) return t.shortDisplayName;
+    return "TBD";
+  }
+  function trendHtml(trend) {
+    if (!trend || trend === "-") return "<div class=\"trend-same\">–</div>";
+    if (trend.charAt(0) === "+") return "<div class=\"trend-up\">▲ " + esc(trend.slice(1)) + "</div>";
+    if (trend.charAt(0) === "-") return "<div class=\"trend-down\">▼ " + esc(trend.slice(1)) + "</div>";
+    return "<div class=\"trend-same\">–</div>";
+  }
+  function teamIdFromRef(ref) {
+    var m = String(ref || "").match(/\/teams\/(\d+)/);
+    return m ? m[1] : "";
+  }
+
+  async function fetchJson(url) {
+    var res = await fetch(url, { headers: { "Accept": "application/json" } });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return await res.json();
+  }
+
+  function parsePlayoff(j) {
+    var games = [];
+    (j.events || []).forEach(function (e) {
+      var c = (e.competitions || [])[0] || {};
+      var note = ((c.notes || [])[0] || {}).headline || "";
+      if (note.indexOf("College Football Playoff") !== 0) return;
+      var round = "", bowl = "";
+      if (note.indexOf("First Round") !== -1) round = "First Round";
+      else if (note.indexOf("Quarterfinal") !== -1) { round = "Quarterfinals"; bowl = note.split(" at the ")[1] || ""; }
+      else if (note.indexOf("Semifinal") !== -1) { round = "Semifinals"; bowl = note.split(" at the ")[1] || ""; }
+      else if (note.indexOf("National Championship") !== -1) { round = "Championship"; bowl = ""; }
+      if (!round) return;
+      var status = (c.status || {}).type || {};
+      var state = status.name || "";
+      var teams = (c.competitors || []).map(function (x) {
+        var t = x.team || {};
+        return { id: t.id, name: teamName(t), logo: t.logo || "", score: x.score, winner: !!x.winner };
+      });
+      games.push({
+        date: e.date, round: round, bowl: bowl, teams: teams,
+        status: state, detail: (c.status || {}).detail || "",
+        upcoming: state === "STATUS_SCHEDULED" || state === "STATUS_IN_PROGRESS"
+      });
+    });
+    return games;
+  }
+
+  async function refresh() {
+    var results = await Promise.all(POLLS.map(function (p) {
+      return fetchJson(p.url).then(function (j) {
+        var list = j.rankings || [];
+        var found = null, seeds = null;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].type === p.type) found = list[i];
+          if (p.seedType && list[i].type === p.seedType) seeds = list[i];
+        }
+        // The playoff seeds live in a separate poll: its rank IS the seed,
+        // and a conference champion can hold a seed over a higher-ranked
+        // team, so the seed is looked up by team, not by rank.
+        if (found && seeds) {
+          found.seedMap = {};
+          (seeds.ranks || []).forEach(function (r) {
+            if (r.team && r.team.id) found.seedMap[r.team.id] = r.current;
+          });
+          // Keep the seedings list itself: a conference champion can hold a
+          // seed without being ranked in the Top 25 at all.
+          found.seedings = seeds.ranks || [];
+        }
+        return { key: p.key, poll: found };
+      }).catch(function () { return { key: p.key, poll: null }; });
+    }));
+    results.forEach(function (r) { polls[r.key] = r.poll; });
+    try {
+      var sb = await fetchJson(PLAYOFF_URL);
+      cfpGames = parsePlayoff(sb);
+    } catch (e) { cfpGames = []; }
+    loaded = true;
+    document.getElementById("updated").textContent = "Updated " + timeOfSeconds(new Date());
+    render();
+  }
+
+  async function loadMLB() {
+    if (mlb) return mlb;
+    if (mlbLoading) return null;
+    mlbLoading = true;
+    try {
+      var results = await Promise.all([
+        fetchJson(MLB_TEAMS_URL).then(function (j) {
+          var map = {};
+          var leagues = (((j.sports || [])[0] || {}).leagues || [])[0] || {};
+          ((leagues.teams || [])).forEach(function (x) {
+            var t = x.team || {};
+            if (t.id) map[t.id] = { name: t.displayName || teamName(t), logo: (t.logos || [])[0] ? t.logos[0].href : (t.logo || "") };
+          });
+          return map;
+        }),
+        fetchJson(MLB_LEAGUES[0].url).then(function (j) { return j.standings || []; }),
+        fetchJson(MLB_LEAGUES[1].url).then(function (j) { return j.standings || []; })
+      ]);
+      mlb = { teams: results[0], al: results[1], nl: results[2] };
+    } catch (e) { mlb = null; }
+    mlbLoading = false;
+    return mlb;
+  }
+
+  function rankRow(r, isCFB, seedMap) {
+    var t = r.team || {};
+    var img = t.logo ? "<img src=\"" + esc(t.logo) + "\" alt=\"\" loading=\"lazy\">" : "";
+    var sub = esc(r.recordSummary || "");
+    if (isCFB && r.conference) sub += (sub ? " · " : "") + esc(r.conference);
+    var right = "";
+    if (isCFB) {
+      var seed = seedMap && seedMap[t.id];
+      if (typeof seed === "number") {
+        right += "<div><span class=\"seed-tag\">Seed " + seed + "</span></div>";
+        if (seed <= 4) right += "<div><span class=\"seed-tag\">Bye</span></div>";
+      }
+    } else {
+      if (typeof r.points === "number") {
+        right += "<div class=\"rank-points\">" + r.points.toLocaleString("en-US") + " pts</div>";
+        if (r.firstPlaceVotes) right += "<div class=\"rank-sub\">" + r.firstPlaceVotes + " first-place vote" + (r.firstPlaceVotes === 1 ? "" : "s") + "</div>";
+      }
+    }
+    right += trendHtml(r.trend);
+    return "<div class=\"rank-row\"><div class=\"rank-num\">" + r.current + "</div>" +
+      img + "<div><div class=\"rank-team\">" + esc(teamName(t).trim()) + "</div>" +
+      (sub ? "<div class=\"rank-sub\">" + sub + "</div>" : "") + "</div>" +
+      "<div class=\"rank-right\">" + right + "</div></div>";
+  }
+
+  function rankingsHtml(key) {
+    var cfg = POLLS.filter(function (p) { return p.key === key; })[0];
+    var poll = polls[key];
+    if (!poll || !(poll.ranks || []).length) {
+      return "<div class=\"note\"><div class=\"name\">Couldn't load " + esc(cfg.title) + ".</div><div class=\"when\">Check your connection and tap Refresh.</div></div>";
+    }
+    var isCFB = key === "CFB";
+    var headline = String(poll.headline || "").replace(/^\d{4} NCAA (Football|Basketball) Rankings - /, "");
+    var html = "<div class=\"section-title\">" + esc(cfg.title.toUpperCase()) + "</div>";
+    if (headline) html += "<div class=\"poll-note\">" + esc(headline) + "</div>";
+    if (isCFB) html += "<div class=\"poll-note\">Playoff seeds are set by the committee. Seeds 1–4 get a first-round bye.</div>";
+    var seedMap = poll.seedMap || {};
+    (poll.ranks || []).forEach(function (r) { html += rankRow(r, isCFB, seedMap); });
+
+    // A seeded team can sit outside the Top 25 entirely (a conference
+    // champion holding a seed), so name it rather than leaving the seed
+    // list incomplete.
+    if (isCFB && (poll.seedings || []).length) {
+      var rankedIds = {};
+      (poll.ranks || []).forEach(function (r) { if (r.team && r.team.id) rankedIds[r.team.id] = true; });
+      (poll.seedings || []).forEach(function (s) {
+        if (s.team && s.team.id && !rankedIds[s.team.id]) {
+          html += "<div class=\"note\"><div class=\"name\">Seed " + s.current + " is " + esc(teamName(s.team).trim()) + (s.recordSummary ? " (" + esc(s.recordSummary) + ")" : "") + ".</div><div class=\"when\">It is not ranked in the CFP Top 25.</div></div>";
+        }
+      });
+    }
+    if ((poll.others || []).length) {
+      html += "<div class=\"section-title\">OTHERS RECEIVING VOTES</div>";
+      (poll.others || []).forEach(function (o) {
+        var t = o.team || {};
+        var img = t.logo ? "<img src=\"" + esc(t.logo) + "\" alt=\"\" loading=\"lazy\">" : "";
+        html += "<div class=\"orv-row\">" + img + "<div class=\"orv-team\">" + esc(teamName(t).trim()) + "</div>" +
+          "<div class=\"orv-points\">" + o.points + " pts</div></div>";
+      });
+    }
+    if ((poll.droppedOut || []).length) {
+      html += "<div class=\"section-title\">DROPPED OUT</div>";
+      (poll.droppedOut || []).forEach(function (o) {
+        var t = o.team || {};
+        var img = t.logo ? "<img src=\"" + esc(t.logo) + "\" alt=\"\" loading=\"lazy\">" : "";
+        var prev = (typeof o.previous === "number") ? "Was #" + o.previous : "";
+        html += "<div class=\"orv-row\">" + img + "<div class=\"orv-team\">" + esc(teamName(t).trim()) + "</div>" +
+          "<div class=\"orv-points\">" + esc(prev) + "</div></div>";
+      });
+    }
+    return html;
+  }
+
+  function mlbTable(title, entries) {
+    var rows = entries.map(function (e, i) {
+      var id = teamIdFromRef((e.team || {}).$ref);
+      var t = (mlb.teams || {})[id] || {};
+      var rec = (e.records || [])[0] || {};
+      var parts = String(rec.summary || "").split("-");
+      var w = parts[0] || "", l = parts[1] || "";
+      var pct = (typeof rec.value === "number") ? rec.value.toFixed(3).replace(/^0/, "") : "";
+      var gb = "";
+      (rec.stats || []).forEach(function (s) { if (s.name === "gamesBehind") gb = s.displayValue; });
+      var img = t.logo ? "<img src=\"" + esc(t.logo) + "\" alt=\"\" loading=\"lazy\">" : "";
+      return "<div class=\"stand-row\"><div class=\"stand-pos\">" + (i + 1) + "</div><div class=\"stand-logo\">" + img + "</div>" +
+        "<div class=\"stand-team\">" + esc(t.name || "Team " + id) + "</div>" +
+        "<div class=\"stand-nums\"><span>" + esc(w) + "</span><span>" + esc(l) + "</span><span>" + esc(pct) + "</span><span>" + esc(gb === "0" || !gb ? "–" : gb) + "</span></div></div>";
+    }).join("");
+    return "<div class=\"section-title\">" + esc(title.toUpperCase()) + "</div>" +
+      "<div class=\"stand-head\"><span class=\"stand-pos\"></span><span class=\"stand-logo\"></span><span>TEAM</span>" +
+      "<span class=\"stand-nums\"><span>W</span><span>L</span><span>PCT</span><span>GB</span></span></div>" + rows;
+  }
+
+  function bracketGame(g) {
+    var seedMap = (polls.CFB && polls.CFB.seedMap) || {};
+    var when = g.upcoming ? gameDate(g.date) : esc(g.detail || gameDate(g.date));
+    if (g.bowl) when += (g.upcoming ? " · " : " · ") + esc(g.bowl);
+    var showScores = g.status === "STATUS_FINAL" || g.status === "STATUS_IN_PROGRESS";
+    var teamRows = g.teams.map(function (t) {
+      var seed = seedMap[t.id];
+      var img = t.logo ? "<img src=\"" + esc(t.logo) + "\" alt=\"\" loading=\"lazy\">" : "";
+      var score = showScores ? "<div class=\"bracket-score" + (t.winner ? "" : " loser") + "\">" + esc(t.score == null ? "" : t.score) + "</div>" : "";
+      return "<div class=\"bracket-team\">" +
+        (typeof seed === "number" ? "<div class=\"bracket-seed\">" + seed + "</div>" : "<div class=\"bracket-seed\"></div>") +
+        img + "<div class=\"bracket-name\">" + esc(t.name) + "</div>" + score + "</div>";
+    }).join("");
+    return "<div class=\"bracket-game\"><div class=\"bracket-when\">" + when + "</div>" + teamRows + "</div>";
+  }
+
+  function bracketHtml() {
+    if (!cfpGames.length) {
+      return "<div class=\"note\"><div class=\"name\">No playoff games right now.</div><div class=\"when\">The bracket shows up when the playoffs start.</div></div>";
+    }
+    var html = "<div class=\"section-title\">COLLEGE FOOTBALL PLAYOFF</div>";
+    ["First Round", "Quarterfinals", "Semifinals", "Championship"].forEach(function (r) {
+      var games = cfpGames.filter(function (g) { return g.round === r; }).sort(function (a, b) { return new Date(a.date) - new Date(b.date); });
+      if (!games.length) return;
+      html += "<div class=\"section-title\">" + r.toUpperCase() + "</div>";
+      games.forEach(function (g) { html += bracketGame(g); });
+    });
+    return html;
+  }
+
+  function render() {
+    var app = document.getElementById("app");
+    if (!loaded) { app.innerHTML = "<div class=\"loading\">Loading standings…</div>"; return; }
+
+    // Tabs only for what there is to show. The Playoff Picture tab
+    // appears while a playoff game is upcoming or in progress, and goes
+    // away when the playoffs are over. If the saved tab has nothing
+    // right now, fall back to College Football.
+    var tabs = availableTabs();
+    if (tabs.every(function (t) { return t.key !== currentTab; })) {
+      currentTab = "CFB";
+      try { localStorage.setItem("standings-filter", "CFB"); } catch (err) { /* ignore */ }
+    }
+    var filtersEl = document.getElementById("filters");
+    filtersEl.innerHTML = tabs.map(function (t) {
+      return "<button class=\"filter-btn" + (t.key === currentTab ? " active" : "") + "\" data-filter=\"" + t.key + "\" type=\"button\">" + esc(t.label) + "</button>";
+    }).join("");
+
+    if (currentTab === "CFB" || currentTab === "CBB") {
+      app.innerHTML = rankingsHtml(currentTab);
+      return;
+    }
+    if (currentTab === "PLAYOFF") {
+      app.innerHTML = bracketHtml();
+      return;
+    }
+    if (currentTab === "MLB") {
+      if (!mlb) {
+        app.innerHTML = "<div class=\"loading\">Loading standings…</div>";
+        loadMLB().then(function () { render(); }).catch(function () { render(); });
+        return;
+      }
+      if (!(mlb.al || []).length && !(mlb.nl || []).length) {
+        app.innerHTML = "<div class=\"note\"><div class=\"name\">Couldn't load MLB standings.</div><div class=\"when\">Check your connection and tap Refresh.</div></div>";
+        return;
+      }
+      app.innerHTML = mlbTable("American League", mlb.al) + mlbTable("National League", mlb.nl);
+      return;
+    }
+    app.innerHTML = "";
+  }
+
+  document.getElementById("filters").addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-filter]");
+    if (!btn) return;
+    currentTab = btn.getAttribute("data-filter");
+    try { localStorage.setItem("standings-filter", currentTab); } catch (err) { /* ignore */ }
+    render();
+  });
+  document.getElementById("refreshBtn").addEventListener("click", async function () {
+    var btn = document.getElementById("refreshBtn");
+    btn.disabled = true;
+    try { await refresh(); } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Back-to-top button: appears once the page is scrolled down, and
+  // jumps back to the top so a long list does not have to be scrolled
+  // back through by hand.
+  var topBtn = document.getElementById("topBtn");
+  window.addEventListener("scroll", function () {
+    topBtn.classList.toggle("show", window.scrollY > 400);
+  });
+  topBtn.addEventListener("click", function () {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  document.getElementById("date").textContent = fullDate(new Date());
+  render();
+  refresh().catch(function () {
+    document.getElementById("app").innerHTML = "<div class=\"note\"><div class=\"name\">Couldn't load standings.</div><div class=\"when\">Check your connection and tap Refresh.</div></div>";
+  });
+  setInterval(function () { refresh().catch(function () {}); }, REFRESH_SECONDS * 1000);
+})();
+</script>
+</body>
+</html>
