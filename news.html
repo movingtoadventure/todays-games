@@ -196,8 +196,8 @@
 
   // ---------- SETTINGS ----------
   // Only the sports Michael follows for news. No NFL, no NBA, no NHL.
-  // NASCAR has no ESPN news feed (the endpoint answers 400), so it always
-  // shows the offseason note below instead of stories.
+  // NASCAR has no ESPN news feed (the endpoint answers 400), so it has
+  // no tab and no section until it has news.
   var SPORTS = [
     { key: "CFB", label: "College Football", url: "https://site.api.espn.com/apis/site/v2/sports/football/college-football/news?limit=10" },
     { key: "CBB", label: "College Basketball", url: "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/news?limit=10" },
@@ -353,17 +353,6 @@
       (a.description ? "<div class=\"desc\">" + esc(a.description) + "</div>" : "") +
       "<div class=\"when\" style=\"font-size:12px;color:var(--faint);margin-top:6px;\">ESPN · " + esc(timeAgo(a.published)) + "</div></div></a>";
   }
-  function nascarNote() {
-    // NASCAR has no ESPN news feed, so this section never has stories.
-    // Before the 2027 season starts, say when it starts; after that, just
-    // say there is no news right now so the note can never go stale.
-    var line = "No NASCAR news right now.";
-    if (Date.now() < new Date("2027-02-13T00:00:00-05:00").getTime()) {
-      line += " The 2027 season starts with the Clash on Saturday, Feb 13, 2027.";
-    }
-    return "<div class=\"note\"><div class=\"name\">NASCAR</div><div class=\"when\">" + esc(line) + "</div></div>";
-  }
-
   function visibleArticles(key) {
     // The feed is signings and moves only, always. Picks, betting,
     // matchup previews, and roundups are filtered out by isFiller.
@@ -374,9 +363,18 @@
     var app = document.getElementById("app");
     if (!loaded) { app.innerHTML = "<div class=\"loading\">Loading today's news…</div>"; return; }
 
-    // Filters
+    // Only sports with actual news get a tab. A sport with no visible
+    // stories (NASCAR in the offseason, a quiet day for basketball) has
+    // no tab until it has something. If the saved filter is a sport with
+    // no news right now, fall back to All.
+    var activeKeys = SPORTS.filter(function (s) { return visibleArticles(s.key).length > 0; }).map(function (s) { return s.key; });
+    if (currentFilter !== "ALL" && activeKeys.indexOf(currentFilter) === -1) {
+      currentFilter = "ALL";
+      try { localStorage.setItem("news-filter", "ALL"); } catch (err) { /* ignore */ }
+    }
+    var tabs = [{ key: "ALL", label: "All" }].concat(SPORTS.filter(function (s) { return activeKeys.indexOf(s.key) !== -1; }).map(function (s) { return { key: s.key, label: s.label }; }));
     var filtersEl = document.getElementById("filters");
-    filtersEl.innerHTML = FILTERS.map(function (f) {
+    filtersEl.innerHTML = tabs.map(function (f) {
       return "<button class=\"filter-btn" + (f.key === currentFilter ? " active" : "") + "\" data-filter=\"" + f.key + "\" type=\"button\">" + esc(f.label) + "</button>";
     }).join("");
 
@@ -387,11 +385,7 @@
 
     var html = "";
     if (allVisible.length === 0) {
-      if (currentFilter === "NASCAR") {
-        html = nascarNote();
-      } else {
-        html = "<div class=\"note\"><div class=\"name\">No signings or moves right now.</div><div class=\"when\">Check back later.</div></div>";
-      }
+      html = "<div class=\"note\"><div class=\"name\">No signings or moves right now.</div><div class=\"when\">Check back later.</div></div>";
       app.innerHTML = html;
       return;
     }
@@ -404,12 +398,8 @@
       var list = visibleArticles(k).filter(function (a) { return a !== lead; });
       var label = SPORTS.filter(function (s) { return s.key === k; })[0].label;
       // A sport with no stories in the current view gets no section at
-      // all, heading included. NASCAR's offseason note is the one
-      // exception: it explains why there is no NASCAR section.
-      if (list.length === 0) {
-        if (currentFilter === "ALL" && k === "NASCAR") html += nascarNote();
-        return;
-      }
+      // all, heading included, and no tab either.
+      if (list.length === 0) return;
       if (currentFilter === "ALL") html += "<div class=\"sport-title\">" + esc(label.toUpperCase()) + "</div>";
       list.forEach(function (a) { html += storyCard(a); });
     });
