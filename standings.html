@@ -256,8 +256,8 @@
   // The playoff bracket comes from ESPN's postseason scoreboard. The
   // CFP games carry a note naming the round and the bowl, so the bracket
   // builds itself from the games: first round, quarterfinals, semifinals,
-  // championship. The tab only shows while a playoff game is upcoming or
-  // in progress.
+  // championship. The bracket shows inside the College Football tab
+  // while a playoff game is upcoming or in progress.
   var PLAYOFF_URL = "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?seasontype=3&limit=100";
   // Only sports currently in season get a tab. A sport is in season
   // when its scoreboard has a game within two weeks (past or future).
@@ -293,21 +293,20 @@
     if (season.CFB) tabs.push({ key: "CFB", label: "College Football" });
     if (season.CBB) tabs.push({ key: "CBB", label: "College Basketball" });
     if (season.MLB) tabs.push({ key: "MLB", label: "MLB" });
-    if (playoffLive()) tabs.push({ key: "PLAYOFF", label: "Playoff Picture" });
     return tabs;
   }
 
   // True while the playoff bracket is live: at least one playoff game is
-  // upcoming or in progress. The bracket shows in both the College
-  // Football tab and the Playoff Picture tab while this is true, and goes
-  // away when the playoffs are over.
+  // upcoming or in progress. The bracket shows inside the College
+  // Football tab while this is true, and goes away when the playoffs
+  // are over.
   function playoffLive() {
     return cfpGames.some(function (g) { return g.upcoming; });
   }
 
   try {
     var saved = localStorage.getItem("standings-filter");
-    if (saved && ["CFB", "CBB", "MLB", "PLAYOFF"].indexOf(saved) !== -1) currentTab = saved;
+    if (saved && ["CFB", "CBB", "MLB"].indexOf(saved) !== -1) currentTab = saved;
   } catch (e) { /* storage unavailable, use defaults */ }
 
   function esc(s) {
@@ -513,7 +512,7 @@
           "<div class=\"orv-points\">" + esc(prev) + "</div></div>";
       });
     }
-    // The playoff bracket shows here too, below the rankings, while the
+    // The playoff bracket shows here, below the rankings, while the
     // playoffs are on. When the CBB bracket is announced in March, the
     // same thing happens on the College Basketball tab.
     if (isCFB && playoffLive()) {
@@ -575,21 +574,12 @@
     return html;
   }
 
-  function bracketHtml() {
-    if (!cfpGames.length) {
-      return "<div class=\"note\"><div class=\"name\">No playoff games right now.</div><div class=\"when\">The bracket shows up when the playoffs start.</div></div>";
-    }
-    return "<div class=\"section-title\">COLLEGE FOOTBALL PLAYOFF</div>" + bracketRoundsHtml();
-  }
-
   function render() {
     var app = document.getElementById("app");
     if (!loaded) { app.innerHTML = "<div class=\"loading\">Loading standings…</div>"; return; }
 
-    // Tabs only for what there is to show. The Playoff Picture tab
-    // appears while a playoff game is upcoming or in progress, and goes
-    // away when the playoffs are over. A sport's tab goes away when it
-    // is out of season. If the saved tab has nothing right now, fall
+    // Tabs only for what there is to show. A sport's tab goes away when
+    // it is out of season. If the saved tab has nothing right now, fall
     // back to the first tab that does.
     var tabs = availableTabs();
     var filtersEl = document.getElementById("filters");
@@ -608,10 +598,6 @@
 
     if (currentTab === "CFB" || currentTab === "CBB") {
       app.innerHTML = rankingsHtml(currentTab);
-      return;
-    }
-    if (currentTab === "PLAYOFF") {
-      app.innerHTML = bracketHtml();
       return;
     }
     if (currentTab === "MLB") {
