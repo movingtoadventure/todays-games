@@ -163,7 +163,7 @@
     <a class="navlink" href="index.html">Games</a>
   </div>
   <div class="filters" id="filters"></div>
-  <div class="moves-wrap"><button class="moves-btn" id="movesBtn" type="button">Signings &amp; moves only</button><div class="moves-note">Actual signings, contracts, and coaching moves.</div></div>
+  <div class="moves-wrap"><button class="moves-btn" id="movesBtn" type="button">Signings &amp; moves only</button><div class="moves-note">Actual signings, contracts, and coaching moves.</div><div class="moves-note">Picks, betting, matchup previews, and roundups never show.</div></div>
   <div id="app"><div class="loading">Loading today's news…</div></div>
   <footer>Headlines from ESPN. Tap a story to read it on ESPN. Loads fresh headlines when you open the page.</footer>
 </div>
@@ -189,6 +189,26 @@
   // catches jersey-number stories). A story that merely mentions a coach
   // is not a move, but "next coach" and "new coach" are.
   var MOVE_RE = /\b(signed|signing|sign|agreed|agreement|contract|extension|re-sign|re-signed|hire|hired|hiring)\b|signs with|agree to|next coach|new coach/i;
+  // Always-on rule: Michael never wants picks/predictions, betting
+  // content, game matchup previews, or analysis roundups. This runs on
+  // every story before any other filter, so those headlines never show.
+  // "Betting" on its own is not matched, so a betting-trial story (real
+  // news) still shows; only betting information (previews, odds, best
+  // bets, spreads, sportsbooks) is hidden. "Tiering"/"tiers" covers
+  // bracketology-style ranking pieces, which he does not find interesting.
+  var BET_RE = /betting preview|betting odds|best bets?|against the spread|sportsbook|betting lines|betting intel|\bodds\b/i;
+  var PICKS_RE = /\b(picks|predictions|predicted|predicting|predicts)\b/i;
+  var ANALYSIS_RE = /\b(takeaways|winners, losers|winners and losers|what we learned|tiering|tiers)\b/i;
+  function isFiller(a) {
+    var text = (a.headline || "") + " " + (a.description || "");
+    if (BET_RE.test(text)) return true;
+    if (PICKS_RE.test(text)) return true;
+    if (ANALYSIS_RE.test(text)) return true;
+    // Game previews link to a preview page, not a story. The games page
+    // already covers who is playing.
+    if ((a.link || "").indexOf("/preview?gameId=") !== -1) return true;
+    return false;
+  }
   var REFRESH_SECONDS = 300;
   var TZ = "America/New_York";
 
@@ -290,7 +310,7 @@
   }
 
   function visibleArticles(key) {
-    var list = (news[key] || []).slice();
+    var list = (news[key] || []).filter(function (a) { return !isFiller(a); });
     if (movesOnly) list = list.filter(isMove);
     return list;
   }
