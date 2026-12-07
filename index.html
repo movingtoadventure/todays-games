@@ -171,6 +171,25 @@
   .error { color: var(--muted); font-size: 14px; padding: 16px 2px; line-height: 1.5; }
   footer { margin-top: 24px; font-size: 12px; color: var(--faint); line-height: 1.6; }
   .loading { color: var(--muted); font-size: 15px; padding: 24px 2px; }
+  /* Back-to-top button: fixed at the bottom-right, only visible once
+     the page is scrolled down, so a long list can be jumped back up. */
+  .top-btn {
+    position: fixed;
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    background: var(--card);
+    border: 1px solid var(--divider);
+    border-radius: 50%;
+    cursor: pointer;
+    z-index: 10;
+  }
+  .top-btn.show { display: inline-flex; }
+  .top-btn:active { background: var(--divider); }
 </style>
 </head>
 <body>
@@ -1312,10 +1331,21 @@
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden) refresh();
     });
+    // Back-to-top button: appears once the page is scrolled down, and
+    // jumps back to the top so a long list does not have to be scrolled
+    // back through by hand.
+    var topBtn = document.getElementById("topBtn");
+    window.addEventListener("scroll", function () {
+      topBtn.classList.toggle("show", window.scrollY > 400);
+    });
+    topBtn.addEventListener("click", function () {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();
 </script>
+<button class="top-btn" id="topBtn" type="button" aria-label="Back to top"><svg width="20" height="20" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg></button>
 </body>
 </html>
