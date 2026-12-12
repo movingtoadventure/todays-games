@@ -438,6 +438,13 @@ function isBlowout(g) {
 function isTop5Matchup(g) {
   return g.teams.length === 2 && g.teams.every((t) => t.rank && t.rank <= 5);
 }
+// Army-Navy is always a top game (Michael, 2026-12-12): included even
+// unranked, pinned at the top — Saturdays are for college football, so it
+// takes precedence over college basketball.
+function isArmyNavy(g) {
+  const names = g.teams.map((t) => String(t.abbr || t.name || "").toUpperCase());
+  return names.some((n) => n.includes("ARMY")) && names.some((n) => n.includes("NAVY"));
+}
 // A game kicking off after 9:30 PM local is "late" — it should not take a
 // widget slot in the morning when earlier games are still to come
 // (Michael, 2026-11-14: Texas/LSU at 7:30 PM should show instead of Utah
@@ -510,7 +517,7 @@ function orderGames(games) {
   // Pin the best top-5 matchup that is NOT a live blowout; if the best one
   // is a blowout, the next one gets the pin instead (and if all are
   // blowouts, nothing is pinned — the blowouts sort with the rest).
-  const pinned = matchups.find((g) => !isBlowout(g)) || null;
+  const pinned = rest.find((g) => isArmyNavy(g) && !isBlowout(g)) || matchups.find((g) => !isBlowout(g)) || null;
   const others = rest.filter((g) => g !== pinned);
   others.sort((a, b) => stateClass(a) - stateClass(b) || watchCompare(a, b));
   playoffs.sort((a, b) => stateClass(a) - stateClass(b) || watchCompare(a, b));
@@ -589,10 +596,6 @@ async function loadGames() {
 
   // College football: ranked teams, plus Army-Navy always (Michael,
   // 2026-12-12) — a big game every year even when both are unranked.
-  const isArmyNavy = (g) => {
-    const names = g.teams.map((t) => String(t.abbr || t.name || "").toUpperCase());
-    return names.some((n) => n.includes("ARMY")) && names.some((n) => n.includes("NAVY"));
-  };
   collect(cfbSB, cfbRanks, "CFB", (g) => isArmyNavy(g) || g.teams.some((t) => t.rank));
   collect(cfbSBtom, cfbRanks, "CFB", (g) => isArmyNavy(g) || g.teams.some((t) => t.rank));
   // College basketball: ranked teams only
