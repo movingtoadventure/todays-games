@@ -817,8 +817,15 @@
         if (g.ymd === ymd) games.push(g);
       });
     }
-    collectFrom(ymd, cfbRanks, "CFB", function (g) { return g.teams.some(function (t) { return t.rank; }); });
-    collectFrom(nextYmd, cfbRanks, "CFB", function (g) { return g.teams.some(function (t) { return t.rank; }); });
+    // Army-Navy always included (Michael, 2026-12-12): a big game every
+    // year even when both are unranked, and often the only CFB game that day.
+    function isArmyNavy(g) {
+      var names = g.teams.map(function (t) { return String(t.abbr || t.name || "").toUpperCase(); });
+      return names.some(function (n) { return n === "ARMY" || n.indexOf("ARMY") !== -1; }) &&
+             names.some(function (n) { return n === "NAVY" || n.indexOf("NAVY") !== -1; });
+    }
+    collectFrom(ymd, cfbRanks, "CFB", function (g) { return isArmyNavy(g) || g.teams.some(function (t) { return t.rank; }); });
+    collectFrom(nextYmd, cfbRanks, "CFB", function (g) { return isArmyNavy(g) || g.teams.some(function (t) { return t.rank; }); });
     collectFrom(ymd, cbbRanks, "CBB", function (g) { return g.teams.some(function (t) { return t.rank; }); });
     collectFrom(nextYmd, cbbRanks, "CBB", function (g) { return g.teams.some(function (t) { return t.rank; }); });
     collectFrom(ymd, null, "MLB", function (g) {
