@@ -699,6 +699,13 @@
   function isTop5Matchup(g) {
     return g.teams.length === 2 && g.teams.every(function (t) { return t.rank && t.rank <= 5; });
   }
+  // Army-Navy is always a top game (Michael, 2026-12-12): included even
+  // unranked, pinned at the top over college basketball.
+  function isArmyNavy(g) {
+    var names = g.teams.map(function (t) { return String(t.abbr || t.name || "").toUpperCase(); });
+    return names.some(function (n) { return n.indexOf("ARMY") !== -1; }) &&
+           names.some(function (n) { return n.indexOf("NAVY") !== -1; });
+  }
   // NOTE: the widget demotes very late kickoffs (after 9:30 PM) so a
   // 10:30 PM game does not take one of its 3 slots in the morning. That
   // rule is widget-only (Michael, 2026-11-14): on this full page there
@@ -754,7 +761,7 @@
       if (fav) return fav;
       return rankSum(a) - rankSum(b) || (a.date - b.date);
     });
-    var pinned = matchups.find(function (g) { return !isBlowout(g); }) || null;
+    var pinned = rest.find(function (g) { return isArmyNavy(g) && !isBlowout(g); }) || matchups.find(function (g) { return !isBlowout(g); }) || null;
     var others = rest.filter(function (g) { return g !== pinned; });
     others.sort(function (a, b) { return stateClass(a) - stateClass(b) || watchCompare(a, b); });
     playoffs.sort(function (a, b) { return stateClass(a) - stateClass(b) || watchCompare(a, b); });
@@ -819,11 +826,6 @@
     }
     // Army-Navy always included (Michael, 2026-12-12): a big game every
     // year even when both are unranked, and often the only CFB game that day.
-    function isArmyNavy(g) {
-      var names = g.teams.map(function (t) { return String(t.abbr || t.name || "").toUpperCase(); });
-      return names.some(function (n) { return n === "ARMY" || n.indexOf("ARMY") !== -1; }) &&
-             names.some(function (n) { return n === "NAVY" || n.indexOf("NAVY") !== -1; });
-    }
     collectFrom(ymd, cfbRanks, "CFB", function (g) { return isArmyNavy(g) || g.teams.some(function (t) { return t.rank; }); });
     collectFrom(nextYmd, cfbRanks, "CFB", function (g) { return isArmyNavy(g) || g.teams.some(function (t) { return t.rank; }); });
     collectFrom(ymd, cbbRanks, "CBB", function (g) { return g.teams.some(function (t) { return t.rank; }); });
