@@ -587,9 +587,14 @@ async function loadGames() {
     }
   }
 
-  // College football: ranked teams only
-  collect(cfbSB, cfbRanks, "CFB", (g) => g.teams.some((t) => t.rank));
-  collect(cfbSBtom, cfbRanks, "CFB", (g) => g.teams.some((t) => t.rank));
+  // College football: ranked teams, plus Army-Navy always (Michael,
+  // 2026-12-12) — a big game every year even when both are unranked.
+  const isArmyNavy = (g) => {
+    const names = g.teams.map((t) => String(t.abbr || t.name || "").toUpperCase());
+    return names.some((n) => n.includes("ARMY")) && names.some((n) => n.includes("NAVY"));
+  };
+  collect(cfbSB, cfbRanks, "CFB", (g) => isArmyNavy(g) || g.teams.some((t) => t.rank));
+  collect(cfbSBtom, cfbRanks, "CFB", (g) => isArmyNavy(g) || g.teams.some((t) => t.rank));
   // College basketball: ranked teams only
   collect(cbbSB, cbbRanks, "CBB", (g) => g.teams.some((t) => t.rank));
   collect(cbbSBtom, cbbRanks, "CBB", (g) => g.teams.some((t) => t.rank));
