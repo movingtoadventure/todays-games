@@ -162,6 +162,7 @@
   .game-head .pin { color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 0.05em; white-space: nowrap; }
   .game-head .status { font-size: 13px; font-weight: 700; white-space: nowrap; flex: none; }
   .game-head .status.live { color: var(--live); }
+  .bowl-name { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); text-transform: uppercase; line-height: 1.35; margin: -4px 0 8px; overflow-wrap: anywhere; }
   .game-head .status.final { color: var(--muted); font-weight: 600; }
   .team { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
   .team img { width: 32px; height: 32px; object-fit: contain; flex: none; }
@@ -1060,7 +1061,6 @@
     // leaving the row silent about it.
     var sub = g.sport + " · " + (net || "No TV listing");
     if (g.sport === "LLWS" && g.round) sub += " · " + esc(g.round);
-    if (g.bowl && g.bowlName) sub += " · " + esc(g.bowlName);
     var status = "", statusCls = "";
     if (g.state === "in") { status = "● " + esc(g.detail); statusCls = "live"; }
     else if (g.state === "post") { status = "Final"; statusCls = "final"; }
@@ -1085,7 +1085,8 @@
       }
       return '<div class="team">' + img + rank + '<span class="name">' + esc(p.name) + "</span>" + rec + scoreHtml + "</div>";
     }).join("");
-    var inner = '<div class="game-head"><span class="head-left"><span class="sport">' + esc(sub) + "</span>" + pinTag + '</span><span class="status ' + statusCls + '">' + status + "</span></div>" + rows;
+    var bowlLine = (g.bowl && g.bowlName) ? '<div class="bowl-name">' + esc(g.bowlName) + "</div>" : "";
+    var inner = '<div class="game-head"><span class="head-left"><span class="sport">' + esc(sub) + "</span>" + pinTag + '</span><span class="status ' + statusCls + '">' + status + "</span></div>" + bowlLine + rows;
     // Fox-broadcast games link to their Fox game page (opens the Fox Sports
     // app on iOS); everything else links to its ESPN boxscore/gamecast.
     var href = g.foxLink || g.link;
