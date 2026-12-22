@@ -423,6 +423,25 @@
     return "";
   }
 
+  // Bowl games: every CFB postseason game counts, even two unranked
+  // teams (Michael, 2026-12-22). ESPN marks postseason as season.type 3
+  // (scoreboard) / seasonType.id "3" (team schedule); notes carry the
+  // bowl name as a fallback signal.
+  function bowlName(ev, comp) {
+    var notes = comp.notes || [];
+    for (var i = 0; i < notes.length; i++) {
+      var h = String(notes[i].headline || "");
+      if (/bowl/i.test(h)) return h;
+    }
+    return "";
+  }
+  function isBowl(ev, comp, sport) {
+    if (sport !== "CFB") return false;
+    if (ev.season && ev.season.type === 3) return true;
+    if (ev.seasonType && String(ev.seasonType.id) === "3") return true;
+    return !!bowlName(ev, comp);
+  }
+
   function isPlayoff(comp) {
     var notes = comp.notes || [];
     for (var i = 0; i < notes.length; i++) {
@@ -481,6 +500,8 @@
       id: ev.id, date: date, ymd: ymdOf(date), time: timeOf(date),
       state: state, detail: detail, teams: teams, broadcasts: broadcasts,
       playoff: sport === "LLWS" ? false : isPlayoff(comp),
+      bowl: isBowl(ev, comp, sport),
+      bowlName: bowlName(ev, comp),
       round: llwsRound(comp),
       link: gameLink,
     };
@@ -826,8 +847,8 @@
     }
     // Army-Navy always included (Michael, 2026-12-12): a big game every
     // year even when both are unranked, and often the only CFB game that day.
-    collectFrom(ymd, cfbRanks, "CFB", function (g) { return isArmyNavy(g) || g.teams.some(function (t) { return t.rank; }); });
-    collectFrom(nextYmd, cfbRanks, "CFB", function (g) { return isArmyNavy(g) || g.teams.some(function (t) { return t.rank; }); });
+    collectFrom(ymd, cfbRanks, "CFB", function (g) { return isArmyNavy(g) || g.bowl || g.teams.some(function (t) { return t.rank; }); });
+    collectFrom(nextYmd, cfbRanks, "CFB", function (g) { return isArmyNavy(g) || g.bowl || g.teams.some(function (t) { return t.rank; }); });
     collectFrom(ymd, cbbRanks, "CBB", function (g) { return g.teams.some(function (t) { return t.rank; }); });
     collectFrom(nextYmd, cbbRanks, "CBB", function (g) { return g.teams.some(function (t) { return t.rank; }); });
     collectFrom(ymd, null, "MLB", function (g) {
@@ -1036,6 +1057,7 @@
     // leaving the row silent about it.
     var sub = g.sport + " · " + (net || "No TV listing");
     if (g.sport === "LLWS" && g.round) sub += " · " + esc(g.round);
+    if (g.bowl && g.bowlName) sub += " · " + esc(g.bowlName);
     var status = "", statusCls = "";
     if (g.state === "in") { status = "● " + esc(g.detail); statusCls = "live"; }
     else if (g.state === "post") { status = "Final"; statusCls = "final"; }
