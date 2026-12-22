@@ -286,6 +286,7 @@ function parseEvent(ev, ranks, sport) {
     // LLWS games are all tournament games, so the playoff flag is not
     // applied to them — they keep their own sport tier instead.
     playoff: sport === "LLWS" ? false : isPlayoff(comp),
+    bowl: isBowl(ev, comp, sport),
     // LLWS round, e.g. "Championship" (from "Little League Baseball World
     // Series - Championship"); "" for other sports.
     round: llwsRound(comp),
@@ -323,6 +324,17 @@ function winPctOf(records) {
 // "College Football Playoff Semifinal", "NCAA Tournament - Sweet 16").
 // Implemented Nov 2026 but untestable live until a postseason runs —
 // there are no playoff games in November. Regular-season notes are empty.
+// Bowl games: every CFB postseason game counts, even two unranked
+// teams (Michael, 2026-12-22). ESPN marks postseason as season.type 3;
+// notes carry the bowl name as a fallback signal.
+function isBowl(ev, comp, sport) {
+  if (sport !== "CFB") return false;
+  if (ev.season && ev.season.type === 3) return true;
+  if (ev.seasonType && String(ev.seasonType.id) === "3") return true;
+  const notes = comp.notes || [];
+  return notes.some((n) => /bowl/i.test(String(n.headline || "")));
+}
+
 function isPlayoff(comp) {
   const notes = comp.notes || [];
   for (const n of notes) {
@@ -594,10 +606,10 @@ async function loadGames() {
     }
   }
 
-  // College football: ranked teams, plus Army-Navy always (Michael,
+  // College football: ranked teams, all bowl games, plus Army-Navy always (Michael,
   // 2026-12-12) — a big game every year even when both are unranked.
-  collect(cfbSB, cfbRanks, "CFB", (g) => isArmyNavy(g) || g.teams.some((t) => t.rank));
-  collect(cfbSBtom, cfbRanks, "CFB", (g) => isArmyNavy(g) || g.teams.some((t) => t.rank));
+  collect(cfbSB, cfbRanks, "CFB", (g) => isArmyNavy(g) || g.bowl || g.teams.some((t) => t.rank));
+  collect(cfbSBtom, cfbRanks, "CFB", (g) => isArmyNavy(g) || g.bowl || g.teams.some((t) => t.rank));
   // College basketball: ranked teams only
   collect(cbbSB, cbbRanks, "CBB", (g) => g.teams.some((t) => t.rank));
   collect(cbbSBtom, cbbRanks, "CBB", (g) => g.teams.some((t) => t.rank));
